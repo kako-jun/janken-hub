@@ -64,7 +64,7 @@ describe('IdoJankenScene (Issue #8)', () => {
     }
   })
 
-  it('プレイヤー未選択時は救済ランダムで playerHand が埋まる (4 手から)', () => {
+  it('プレイヤー未選択時は forfeit（即負け）でスコアが p2 に入る', () => {
     const scene = new IdoJankenScene({
       random: fixedRandom(0),
       character: NPC_CHARACTERS[0],
@@ -72,10 +72,9 @@ describe('IdoJankenScene (Issue #8)', () => {
     scene.enter()
     scene.update(COUNTDOWN_TOTAL_MS + 100)
     const s = scene.getDebugSnapshot()
-    expect(s.phase).toBe('reveal')
-    expect(s.playerHand).toBeDefined()
-    // 4 手のいずれかであること。
-    expect(['rock', 'scissors', 'paper', 'well']).toContain(s.playerHand)
+    expect(s.phase).toBe('forfeit')
+    expect(s.playerHand).toBeUndefined()
+    expect(s.score.p2).toBe(1)
     scene.destroyScene()
   })
 
@@ -97,8 +96,8 @@ describe('IdoJankenScene (Issue #8)', () => {
     // ラウンド 1: well vs rock → win
     dispatchKey('4')
     scene.update(COUNTDOWN_TOTAL_MS + 100)
-    scene.update(500) // reveal → flash
-    scene.update(700) // flash → afterFlash
+    scene.update(700) // reveal → flash
+    scene.update(800) // flash → afterFlash
 
     expect(scene.getDebugSnapshot().score).toEqual({ p1: 1, p2: 0 })
     expect(scene.getDebugSnapshot().phase).toBe('countdown')
@@ -107,14 +106,14 @@ describe('IdoJankenScene (Issue #8)', () => {
     // ラウンド 2: well vs rock → win → matchEnd
     dispatchKey('4')
     scene.update(COUNTDOWN_TOTAL_MS + 100)
-    scene.update(500)
     scene.update(700)
+    scene.update(800)
 
     const sMatch = scene.getDebugSnapshot()
     expect(sMatch.phase).toBe('matchEnd')
     expect(sMatch.score).toEqual({ p1: 2, p2: 0 })
 
-    scene.update(1100)
+    scene.update(1300)
     expect(exitParams).toHaveLength(1)
     expect(exitParams[0].next).toBe('result')
     expect(exitParams[0].result).toBe('win')
@@ -141,22 +140,22 @@ describe('IdoJankenScene (Issue #8)', () => {
     // ラウンド 1: well vs paper → lose
     dispatchKey('4')
     scene.update(COUNTDOWN_TOTAL_MS + 100)
-    scene.update(500)
     scene.update(700)
+    scene.update(800)
 
     expect(scene.getDebugSnapshot().score).toEqual({ p1: 0, p2: 1 })
 
     // ラウンド 2: well vs paper → lose → matchEnd
     dispatchKey('4')
     scene.update(COUNTDOWN_TOTAL_MS + 100)
-    scene.update(500)
     scene.update(700)
+    scene.update(800)
 
     const sMatch = scene.getDebugSnapshot()
     expect(sMatch.phase).toBe('matchEnd')
     expect(sMatch.score).toEqual({ p1: 0, p2: 2 })
 
-    scene.update(1100)
+    scene.update(1300)
     expect(exitParams).toHaveLength(1)
     expect(exitParams[0].next).toBe('result')
     expect(exitParams[0].result).toBe('lose')

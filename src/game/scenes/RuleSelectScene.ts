@@ -1,10 +1,9 @@
 // ルール選択画面 (Issue #4)。
 // - 4 ルール (classic_rps / ido_janken / achi_muite_hoi / glico) を 2×2 グリッドで表示
-// - 各カードは PIXI.Graphics で白角丸 + Text、クリック/タップで GameScene へ遷移
-//
-// DESIGN.md: blue→purple BG、白カード、shadow-lg 相当、emoji を text-4xl 級で配置。
+// - 1-4 キーまたはクリック/タップで GameScene へ遷移
+// - hover/selected 時は金枠（SelectionCard と同じ COLOR_SELECTED_BORDER）
 
-import { Container, FederatedPointerEvent, Graphics, Text } from 'pixi.js'
+import { Graphics, Rectangle, Text } from 'pixi.js'
 import { Scene } from '../Scene'
 import {
   BG_COLOR_BOTTOM,
@@ -21,6 +20,7 @@ interface RuleCardSpec {
   title: string
   description: string
   icon: string
+  key: string
 }
 
 const RULES: RuleCardSpec[] = [
@@ -29,24 +29,28 @@ const RULES: RuleCardSpec[] = [
     title: 'Classic RPS',
     description: '通常じゃんけん',
     icon: '✊✋✌️',
+    key: '1',
   },
   {
     rule: 'ido_janken',
     title: 'Ido Janken',
     description: '井戸じゃんけん',
     icon: '🪨📄✂️🕳️',
+    key: '2',
   },
   {
     rule: 'achi_muite_hoi',
     title: 'Achi Muite Hoi',
     description: 'あっちむいてホイ',
     icon: '👆👇👈👉',
+    key: '3',
   },
   {
     rule: 'glico',
     title: 'Glico',
     description: '階段じゃんけん',
     icon: '🏃👣🪜',
+    key: '4',
   },
 ]
 
@@ -72,13 +76,24 @@ const CARD_ICON_STYLE = {
   fontSize: 40,
   fontFamily: 'sans-serif',
 }
+const KEY_HINT_STYLE = {
+  fill: 0x888888,
+  fontSize: 14,
+  fontFamily: 'Inter, system-ui, sans-serif',
+  fontWeight: 'bold' as const,
+}
 
 const CARD_W = 320
 const CARD_H = 180
 const GRID_GAP = 32
+const COLOR_SELECTED_BORDER = 0xf5c842
+const BORDER_THICKNESS = 3
 
 export class RuleSelectScene extends Scene {
   private armed = true
+  private selectedIndex = 0
+  private cardBodies: Graphics[] = []
+  private readonly onKey: (e: KeyboardEvent) => void
 
   constructor() {
     super()
@@ -109,66 +124,132 @@ export class RuleSelectScene extends Scene {
       const row = Math.floor(i / 2)
       const x = originX + col * (CARD_W + GRID_GAP)
       const y = originY + row * (CARD_H + GRID_GAP)
-      const card = this.makeCard(spec)
-      card.x = x
-      card.y = y
-      this.addChild(card)
+      const { body } = this.makeCard(spec, x, y, i)
+      this.cardBodies.push(body)
     })
+
+    this.refreshBorders()
+
+    // キーボード操作：enter() で登録、destroyScene() で解除
+    this.onKey = (e: KeyboardEvent) => {
+      if (this.destroyed || !this.armed) return
+      if (e.key >= '1' && e.key <= '4') {
+        const idx = parseInt(e.key) - 1
+        if (idx < RULES.length) {
+          this.selectedIndex = idx
+          this.refreshBorders()
+          this.confirm()
+        }
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        this.selectedIndex = (this.selectedIndex + 1) % RULES.length
+        this.refreshBorders()
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        this.selectedIndex =
+          (this.selectedIndex + RULES.length - 1) % RULES.length
+        this.refreshBorders()
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        this.confirm()
+      }
+    }
   }
 
-  private makeCard(spec: RuleCardSpec): Container {
-    const card = new Container()
-    // 白カード本体。「shadow-lg 相当」は darker な背後矩形で表現。
+  override enter(): void {
+    window.addEventListener('keydown', this.onKey)
+  }
+
+  private makeCard(
+    spec: RuleCardSpec,
+    x: number,
+    y: number,
+    _index: number
+  ): { body: Graphics } {
     const shadow = new Graphics()
       .roundRect(4, 6, CARD_W, CARD_H, 12)
       .fill({ color: 0x000000, alpha: 0.25 })
+    shadow.x = x
+    shadow.y = y
+    this.addChild(shadow)
+
     const body = new Graphics()
-      .roundRect(0, 0, CARD_W, CARD_H, 12)
-      .fill({ color: 0xffffff })
-    card.addChild(shadow)
-    card.addChild(body)
+    body.x = x
+    body.y = y
+    this.addChild(body)
+    this.drawBody(body, false)
 
     const icon = new Text({ text: spec.icon, style: CARD_ICON_STYLE })
     icon.anchor.set(0.5, 0)
-    icon.x = CARD_W / 2
-    icon.y = 16
-    card.addChild(icon)
+    icon.x = x + CARD_W / 2
+    icon.y = y + 16
+    this.addChild(icon)
 
     const title = new Text({ text: spec.title, style: CARD_TITLE_STYLE })
     title.anchor.set(0.5, 0)
-    title.x = CARD_W / 2
-    title.y = 88
-    card.addChild(title)
+    title.x = x + CARD_W / 2
+    title.y = y + 88
+    this.addChild(title)
 
     const desc = new Text({ text: spec.description, style: CARD_DESC_STYLE })
     desc.anchor.set(0.5, 0)
-    desc.x = CARD_W / 2
-    desc.y = 124
-    card.addChild(desc)
+    desc.x = x + CARD_W / 2
+    desc.y = y + 124
+    this.addChild(desc)
 
-    card.eventMode = 'static'
-    card.cursor = 'pointer'
-    card.on('pointertap', (_ev: FederatedPointerEvent) => {
+    const keyHint = new Text({ text: `[${spec.key}]`, style: KEY_HINT_STYLE })
+    keyHint.x = x + 10
+    keyHint.y = y + 8
+    this.addChild(keyHint)
+
+    // pointer events
+    body.eventMode = 'static'
+    body.cursor = 'pointer'
+    body.hitArea = new Rectangle(0, 0, CARD_W, CARD_H)
+    body.on('pointertap', () => {
       if (!this.armed) return
-      this.armed = false
-      this.exit({ next: 'game', rule: spec.rule })
+      this.selectedIndex = _index
+      this.refreshBorders()
+      this.confirm()
     })
-    // DESIGN.md: hover で 1.05, 押下で 0.95 (active:scale-95 相当)
-    card.on('pointerover', () => {
-      card.scale.set(1.05)
+    body.on('pointerover', () => {
+      this.selectedIndex = _index
+      this.refreshBorders()
     })
-    card.on('pointerout', () => {
-      card.scale.set(1.0)
+    body.on('pointerout', () => {
+      // hover 外れても選択は維持
     })
-    card.on('pointerdown', () => {
-      card.scale.set(0.95)
-    })
-    card.on('pointerup', () => {
-      card.scale.set(1.05)
-    })
-    card.on('pointerupoutside', () => {
-      card.scale.set(1.0)
-    })
-    return card
+
+    return { body }
+  }
+
+  private drawBody(body: Graphics, selected: boolean): void {
+    body.clear()
+    body.roundRect(0, 0, CARD_W, CARD_H, 12).fill({ color: 0xffffff })
+    if (selected) {
+      body
+        .roundRect(
+          -BORDER_THICKNESS,
+          -BORDER_THICKNESS,
+          CARD_W + BORDER_THICKNESS * 2,
+          CARD_H + BORDER_THICKNESS * 2,
+          14
+        )
+        .stroke({ color: COLOR_SELECTED_BORDER, width: BORDER_THICKNESS })
+    }
+  }
+
+  private refreshBorders(): void {
+    for (let i = 0; i < this.cardBodies.length; i++) {
+      this.drawBody(this.cardBodies[i], i === this.selectedIndex)
+    }
+  }
+
+  private confirm(): void {
+    if (!this.armed) return
+    this.armed = false
+    this.exit({ next: 'game', rule: RULES[this.selectedIndex].rule })
+  }
+
+  override destroyScene(): void {
+    window.removeEventListener('keydown', this.onKey)
+    super.destroyScene()
   }
 }

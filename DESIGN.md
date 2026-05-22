@@ -77,10 +77,64 @@ Graphics
 - シャドウ近似: `Graphics.roundRect(4, 6, w, h, 12).fill({ color: 0x000000, alpha: 0.25 })`
   を本体の **裏側** に重ねる（PixiJS にネイティブの box-shadow は無い）
 
-### ハンドボタン（絵文字）
+### ハンドボタン（SelectionCard）
 
-カード中央に絵文字 1 つ。`text-5xl 相当 = fontSize 40-48`。
-キーボード（1/2/3/4）でも操作できるよう数字ヒントを下部に置く。
+手・方向・ルール選択など「何かを選ぶ」操作はすべて `SelectionCard` コンポーネントで統一する。
+バラトロ風トランプカード型 UI。`src/game/SelectionCard.ts` 参照。
+
+#### サイズ
+
+| 定数               | 値    |
+| ------------------ | ----- |
+| `SELECTION_CARD_W` | 90px  |
+| `SELECTION_CARD_H` | 120px |
+| `CARD_RADIUS`      | 10px  |
+
+#### 4 状態
+
+| 状態        | 外観                      | 用途           |
+| ----------- | ------------------------- | -------------- |
+| `idle`      | 深い紺 + インディゴ枠     | 未選択         |
+| `selected`  | 金枠 + 浮遊アニメ（明滅） | 選択済・未確定 |
+| `confirmed` | 白カード（表向き）        | 締め切り後     |
+| `hidden`    | 裏面格子パターン + ?      | NPC 未公開     |
+
+#### カラー（SelectionCard 専用）
+
+| 役割              | Hex                      |
+| ----------------- | ------------------------ |
+| idle 背景         | `0x1e1b4b`（深紺）       |
+| idle 枠           | `0x4338ca`（インディゴ） |
+| selected 背景     | `0x1c3052`               |
+| selected 枠・glow | `0xfbbf24`（バラトロ金） |
+| confirmed 背景    | `0xffffff`               |
+| 裏面ストライプ    | `0x312e81`               |
+
+#### バラトロ風デジタルノイズ横線オーバーレイ
+
+全カードに一括適用。個別アセットではなく `SelectionCard.build()` 内で Graphics を生成。
+
+- 3px ステップで 1px の黒横線、`alpha=0.10`
+- rounded rect マスクでカード形状にクリップ
+- 状態別 alpha: idle/selected=1.0、confirmed=0.35、hidden=0.0
+
+#### アニメ
+
+- `selected` 状態: `tick(deltaMs)` を毎フレーム呼ぶことで金枠明滅 + 上下浮遊（±2.5px）
+- `idle` → `selected`: ユーザー選択時。同じグループの他カードは `idle` に戻す
+
+#### API
+
+```ts
+const card = new SelectionCard({ emoji: '✊', label: 'グー', keyHint: '[1]' })
+card.setState('idle' | 'selected' | 'confirmed' | 'hidden')
+card.tick(deltaMs) // selected アニメのため毎フレーム呼ぶ
+card.getState() // 現在状態の読み出し
+```
+
+#### RuleSelectScene のルールカード
+
+320×180 の大カードは SelectionCard とは別 Graphics だが、選択中に同じ金枠（`0xfbbf24`, 3px）を適用して統一感を出す。キーヒント `[1]`〜`[4]` を左上に表示。矢印キー移動・Enter 確定対応。
 
 ### 結果表示
 
@@ -220,7 +274,36 @@ const CARD_STYLE = {
 }
 ```
 
-「ブランドの感情」:
+## 11. アーキテクチャ
+
+### シーン基底クラス
+
+| クラス              | 役割                                                       |
+| ------------------- | ---------------------------------------------------------- |
+| `Scene`             | 全シーン共通基底（enter/update/exit）                      |
+| `RpsBaseScene<T>`   | じゃんけん系共通基底（countdown→reveal→flash→matchEnd SM） |
+| `ClassicRpsScene`   | 3手じゃんけん（`RpsBaseScene<Hand>` 継承）                 |
+| `IdoJankenScene`    | 井戸じゃんけん（`RpsBaseScene<IdoHand>` 継承）             |
+| `AchiMuiteHoiScene` | あっちむいてホイ（独自 state machine）                     |
+| `RuleSelectScene`   | ルール選択画面                                             |
+
+### RpsBaseScene の共通 state machine
+
+```
+countdown → reveal → flash → countdown ... → matchEnd
+    ↓（未選択）
+ forfeit（即負け、p2++、FORFEIT_HOLD_MS=1200ms）
+    ↓
+ countdown（次ラウンド）or matchEnd（先取達成）
+```
+
+- 未選択のまま締め切り = `forfeit` フェーズに遷移し即 p2 スコア加算（救済ランダムなし）
+- `forfeit` は独立フェーズ（`reveal` とは別）。`tickReveal` との並走なし
+- `BEST_OF_WINS = 2`（先取 2 勝）
+
+### アセット戦略（将来）
+
+現状は絵文字（Text）で代替。将来的に `public/assets/hands/` に PNG を配置し Sprite に差し替える。`SelectionCard` の `emoji` prop を `imageKey` prop に移行する予定（Issue #24）。
 
 - 青→紫: エネルギー、遊び、競技性
 - 白カード: 明瞭さ、フォーカス、清潔なゲーム盤

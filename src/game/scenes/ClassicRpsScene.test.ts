@@ -79,7 +79,7 @@ describe('ClassicRpsScene (Issue #7)', () => {
     scene.destroyScene()
   })
 
-  it('プレイヤー未選択時は救済ランダムで playerHand が埋まる', () => {
+  it('プレイヤー未選択時は forfeit（即負け）でスコアが p2 に入る', () => {
     const scene = new ClassicRpsScene({
       random: fixedRandom(0),
       character: NPC_CHARACTERS[0],
@@ -88,17 +88,13 @@ describe('ClassicRpsScene (Issue #7)', () => {
     // 入力せず countdown 完了
     scene.update(COUNTDOWN_TOTAL_MS + 100)
     const s = scene.getDebugSnapshot()
-    expect(s.phase).toBe('reveal')
-    expect(s.playerHand).toBeDefined()
+    expect(s.phase).toBe('forfeit')
+    expect(s.playerHand).toBeUndefined()
+    expect(s.score.p2).toBe(1)
     scene.destroyScene()
   })
 
   it('1 ラウンド draw 後に next round (round=2, score=0-0)', () => {
-    // ジュリアス(scissors affinity) で easy=RandomAI。
-    // RandomAI 実装に依存せず、AI が scissors を返すように random=0 とは
-    // 限らないので、明示的にプレイヤーも scissors を選んで draw を狙う...のは
-    // 不確実。draw 確定のため、AI を強制差し替えるテスト用キャラを作りたいが、
-    // ここでは「ラウンドが進む」ことだけ確認する。
     const scene = new ClassicRpsScene({
       random: fixedRandom(0.5),
       character: NPC_CHARACTERS[0],
@@ -106,14 +102,11 @@ describe('ClassicRpsScene (Issue #7)', () => {
     scene.enter()
     dispatchKey('1') // rock
     scene.update(COUNTDOWN_TOTAL_MS + 100) // countdown → reveal
-    scene.update(500) // reveal → flash
-    scene.update(700) // flash → next or matchEnd
+    scene.update(700) // reveal → flash (REVEAL_HOLD_MS=600 を超える)
+    scene.update(800) // flash → afterFlash (FLASH_MS=700 を超える)
 
     const s = scene.getDebugSnapshot()
-    // p1 か p2 のどちらかが 0 か 1。先取 2 勝には届かない 1 ラウンド目。
     expect(s.score.p1 + s.score.p2).toBeLessThanOrEqual(1)
-    // 結果次第で round=2 (continue) or phase=matchEnd は起き得ないので
-    // 必ず countdown フェーズ (round=2) に居るはず。
     expect(s.phase).toBe('countdown')
     expect(s.round).toBe(2)
     scene.destroyScene()
@@ -140,8 +133,8 @@ describe('ClassicRpsScene (Issue #7)', () => {
     // ラウンド 1: rock vs scissors → win
     dispatchKey('1')
     scene.update(COUNTDOWN_TOTAL_MS + 100) // countdown → reveal
-    scene.update(500) // reveal → flash
-    scene.update(700) // flash → afterFlash (score 1-0, round 2 へ)
+    scene.update(700) // reveal → flash
+    scene.update(800) // flash → afterFlash (score 1-0, round 2 へ)
 
     expect(scene.getDebugSnapshot().score).toEqual({ p1: 1, p2: 0 })
     expect(scene.getDebugSnapshot().phase).toBe('countdown')
@@ -150,15 +143,15 @@ describe('ClassicRpsScene (Issue #7)', () => {
     // ラウンド 2: rock vs scissors → win → matchEnd
     dispatchKey('1')
     scene.update(COUNTDOWN_TOTAL_MS + 100) // countdown → reveal
-    scene.update(500) // reveal → flash
-    scene.update(700) // flash → afterFlash → enterMatchEnd
+    scene.update(700) // reveal → flash
+    scene.update(800) // flash → afterFlash → enterMatchEnd
 
     const sMatch = scene.getDebugSnapshot()
     expect(sMatch.phase).toBe('matchEnd')
     expect(sMatch.score).toEqual({ p1: 2, p2: 0 })
 
-    // 1000ms 経過で exit
-    scene.update(1100)
+    // 1000ms 経過で exit (MATCH_END_MS=1200)
+    scene.update(1300)
     expect(exitParams).toHaveLength(1)
     expect(exitParams[0].next).toBe('result')
     expect(exitParams[0].result).toBe('win')

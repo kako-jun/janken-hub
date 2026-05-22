@@ -1,22 +1,10 @@
 // Achi Muite Hoi (あっちむいてホイ) シーン (Issue #9)。
 //
-// じゃんけん → 方向選択の 2 段階フロー:
-//   1. じゃんけんで勝った側 (attacker) が方向を指差す
-//   2. 負けた側 (defender) も方向を向く
-//   3. 一致なら attacker に 1 point。不一致なら point は動かず再じゃんけん
-//   4. draw のじゃんけんはそのまま再じゃんけん
-//
-// state machine:
-//   jankenCountdown → jankenReveal → jankenFlash
-//     ├─ draw  → jankenCountdown (再じゃんけん)
-//     └─ 勝敗 → achiCountdown → achiReveal → achiFlash
-//                                 ├─ 一致   → attacker に point → matchEnd or jankenCountdown
-//                                 └─ 不一致 → jankenCountdown (再じゃんけん)
-//
-// 先取 2 point で matchEnd → exit('result', win/lose)。
-// round 概念ではなく **point 数で表示** する (draw/miss で round 数が膨れるため)。
+// じゃんけん → 方向選択の 2 段階フロー。
+// 全ての選択肢（手・方向）を SelectionCard で統一表現する。
+// 未選択のまま締め切り = 即負け（forfeit）。
 
-import { Container, Graphics, Text } from 'pixi.js'
+import { Graphics, Text } from 'pixi.js'
 import { Scene } from '../Scene'
 import {
   BG_COLOR_BOTTOM,
@@ -33,6 +21,11 @@ import type { AIRandomSource, NpcAI, NpcCharacter } from '../npc'
 import type { Direction, Hand, RoundResult } from '../types'
 import { judgeClassicRps } from '../rules/classic_rps'
 import { judgeAchiPhase } from '../rules/achi_muite_hoi'
+import {
+  SelectionCard,
+  SELECTION_CARD_W,
+  SELECTION_CARD_H,
+} from '../SelectionCard'
 
 type Phase =
   | 'jankenCountdown'
@@ -44,161 +37,134 @@ type Phase =
   | 'matchEnd'
 
 const COUNTDOWN_STEP_MS = 500
-/** じゃんけん countdown のテキスト */
 const JANKEN_COUNTDOWN_TEXTS = ['最初はグー', 'ジャン', 'ケン', 'ポン!']
-/** あっち向いてホイ countdown のテキスト */
 const ACHI_COUNTDOWN_TEXTS = ['あっちむいて', 'ホイ!']
-/** janken countdown 合計 ms (テスト参照) */
 export const JANKEN_COUNTDOWN_TOTAL_MS =
   COUNTDOWN_STEP_MS * JANKEN_COUNTDOWN_TEXTS.length
-/**
- * achi countdown 合計 ms (テスト参照)。
- * defender 役 (NPC 攻めのケース) でも反応時間を確保したいので、
- * テキスト数 * step より長め (COUNTDOWN_STEP_MS * 3 相当 = 1500ms) に設定する。
- */
 export const ACHI_COUNTDOWN_TOTAL_MS = COUNTDOWN_STEP_MS * 3
-const REVEAL_HOLD_MS = 400
-const FLASH_MS = 600
-const MATCH_END_MS = 1000
-/** 先取 2 point で勝利 */
+const REVEAL_HOLD_MS = 600
+const FLASH_MS = 700
+const MATCH_END_MS = 1200
 const BEST_OF_WINS = 2
 
-const HAND_ICON: Record<Hand, string> = {
-  rock: '✊',
-  scissors: '✌',
-  paper: '✋',
+// --- ジャンケンカード定義 ---
+const JANKEN_CARDS: {
+  hand: Hand
+  emoji: string
+  label: string
+  keyHint: string
+}[] = [
+  { hand: 'rock', emoji: '✊', label: 'グー', keyHint: '[1]' },
+  { hand: 'scissors', emoji: '✌', label: 'チョキ', keyHint: '[2]' },
+  { hand: 'paper', emoji: '✋', label: 'パー', keyHint: '[3]' },
+]
+
+const JANKEN_NPC_META: Record<Hand, { emoji: string; label: string }> = {
+  rock: { emoji: '✊', label: 'グー' },
+  scissors: { emoji: '✌', label: 'チョキ' },
+  paper: { emoji: '✋', label: 'パー' },
 }
 
-const DIR_ICON: Record<Direction, string> = {
-  up: '☝',
-  down: '👇',
-  left: '👈',
-  right: '👉',
+// --- 方向カード定義（十字配置） ---
+// キー: ↑=up ↓=down ←=left →=right
+const DIR_CARDS: {
+  dir: Direction
+  emoji: string
+  label: string
+  keyHint: string
+}[] = [
+  { dir: 'up', emoji: '☝', label: '上', keyHint: '↑' },
+  { dir: 'left', emoji: '👈', label: '左', keyHint: '←' },
+  { dir: 'right', emoji: '👉', label: '右', keyHint: '→' },
+  { dir: 'down', emoji: '👇', label: '下', keyHint: '↓' },
+]
+
+const DIR_NPC_META: Record<Direction, { emoji: string; label: string }> = {
+  up: { emoji: '☝', label: '上' },
+  down: { emoji: '👇', label: '下' },
+  left: { emoji: '👈', label: '左' },
+  right: { emoji: '👉', label: '右' },
 }
 
+// --- レイアウト ---
+const CARD_GAP = 20
+const JANKEN_ROW_W = SELECTION_CARD_W * 3 + CARD_GAP * 2
+const PLAYER_CARDS_CENTER_Y = STAGE_HEIGHT - 80
+const NPC_CARD_Y = 130
+
+// 方向カードは十字配置（中心座標を基準に上下左右）
+const DIR_CENTER_X = STAGE_WIDTH / 2
+const DIR_CENTER_Y = STAGE_HEIGHT - 100
+const DIR_GAP = SELECTION_CARD_W + CARD_GAP
+
+// --- テキストスタイル ---
 const HEADER_STYLE = {
   fill: 0xffffff,
-  fontSize: 22,
+  fontSize: 20,
   fontFamily: 'Inter, system-ui, sans-serif',
   fontWeight: 'bold' as const,
 } as const
 
 const SCORE_STYLE = {
   fill: 0xffffff,
-  fontSize: 28,
+  fontSize: 30,
   fontFamily: 'Inter, system-ui, sans-serif',
   fontWeight: 'bold' as const,
 } as const
 
 const COUNTDOWN_STYLE = {
   fill: 0xffffff,
-  fontSize: 72,
+  fontSize: 68,
   fontFamily: 'Inter, system-ui, sans-serif',
   fontWeight: 'bold' as const,
 } as const
 
-const REVEAL_HAND_STYLE = {
+const AREA_LABEL_STYLE = {
   fill: 0xffffff,
-  fontSize: 120,
+  fontSize: 15,
   fontFamily: 'Inter, system-ui, sans-serif',
+  fontWeight: 'bold' as const,
+  alpha: 0.75,
+} as const
+
+const ROLE_STYLE = {
+  fill: 0xfbbf24,
+  fontSize: 22,
+  fontFamily: 'Inter, system-ui, sans-serif',
+  fontWeight: 'bold' as const,
 } as const
 
 const MATCH_END_STYLE = {
   fill: 0xffffff,
-  fontSize: 64,
+  fontSize: 68,
   fontFamily: 'Inter, system-ui, sans-serif',
   fontWeight: 'bold' as const,
 } as const
 
-const BUTTON_STYLE = {
-  fill: 0xffffff,
-  fontSize: 56,
+const FORFEIT_STYLE = {
+  fill: 0xef4444,
+  fontSize: 36,
   fontFamily: 'Inter, system-ui, sans-serif',
+  fontWeight: 'bold' as const,
 } as const
 
-const BUTTON_RADIUS = 50
-/** janken phase の 3 ボタン Y 座標 (横一列) */
-const BUTTON_Y = STAGE_HEIGHT - 90
-
-/**
- * janken phase の 3 ボタン (✊ ✌ ✋)。
- * 物理キー 1/2/3 (select1/2/3) との対応は ✊=1, ✌=2, ✋=3。
- */
-const JANKEN_BUTTONS: { hand: Hand; x: number }[] = [
-  { hand: 'rock', x: STAGE_WIDTH / 2 - 140 },
-  { hand: 'scissors', x: STAGE_WIDTH / 2 },
-  { hand: 'paper', x: STAGE_WIDTH / 2 + 140 },
-]
-
-/**
- * achi phase の 4 ボタン (↑↓←→)。中央 ✕ 配置:
- *   - 上↑ (x=center, y=center-gap)
- *   - 左← (x=center-gap, y=center)
- *   - 右→ (x=center+gap, y=center)
- *   - 下↓ (x=center, y=center+gap)
- *
- * 矢印キー (up/down/left/right) との対応はそのまま。
- */
-const ACHI_BUTTON_CENTER_X = STAGE_WIDTH / 2
-/**
- * achi ボタンの中心 Y 座標。
- * 下↓ボタンが STAGE 下端からはみ出さないようにする:
- *   center_y + GAP + RADIUS <= STAGE_HEIGHT
- *   STAGE_HEIGHT(600) - 170 + 100 + 50 = 580 <= 600
- */
-const ACHI_CENTER_Y = STAGE_HEIGHT - 170
-const ACHI_BUTTON_CENTER_Y = ACHI_CENTER_Y
-/**
- * 隣接ボタン中心距離は sqrt(2)*GAP = 141px。
- * BUTTON_RADIUS=50 で直径 100px なので約 41px の余裕がある。
- */
-const ACHI_BUTTON_GAP = 100
-const ACHI_BUTTONS: { dir: Direction; x: number; y: number }[] = [
-  {
-    dir: 'up',
-    x: ACHI_BUTTON_CENTER_X,
-    y: ACHI_BUTTON_CENTER_Y - ACHI_BUTTON_GAP,
-  },
-  {
-    dir: 'left',
-    x: ACHI_BUTTON_CENTER_X - ACHI_BUTTON_GAP,
-    y: ACHI_BUTTON_CENTER_Y,
-  },
-  {
-    dir: 'right',
-    x: ACHI_BUTTON_CENTER_X + ACHI_BUTTON_GAP,
-    y: ACHI_BUTTON_CENTER_Y,
-  },
-  {
-    dir: 'down',
-    x: ACHI_BUTTON_CENTER_X,
-    y: ACHI_BUTTON_CENTER_Y + ACHI_BUTTON_GAP,
-  },
-]
-
-/** ボタン円の描画ヘルパ (selected で強調)。 */
-const drawButton = (g: Graphics, selected: boolean): void => {
-  g.clear()
-  g.circle(0, 0, BUTTON_RADIUS)
-    .fill({ color: 0xffffff, alpha: selected ? 0.4 : 0.18 })
-    .stroke({ color: 0xffffff, width: selected ? 4 : 2 })
-}
+const RESULT_LABEL_STYLE = {
+  fill: 0xffffff,
+  fontSize: 28,
+  fontFamily: 'Inter, system-ui, sans-serif',
+  fontWeight: 'bold' as const,
+} as const
 
 export interface AchiMuiteHoiSceneOptions {
-  /** AI の乱数源。テストで決定論的に差し替え可能。 */
   random?: AIRandomSource
-  /** NpcAI を直接注入する (テスト用)。 */
   ai?: NpcAI
-  /** 強制的に使うキャラクター (テスト用)。 */
   character?: NpcCharacter
-  /** InputManager の addEventListener 対象 (テストで window 以外に貼る用)。 */
   inputTarget?: HTMLElement | Window
 }
 
 export interface DebugSnapshot {
   phase: Phase
   score: { p1: number; p2: number }
-  /** 直前のじゃんけんで勝った側 (achi phase の attacker) */
   attacker?: 'p1' | 'p2'
   playerHand?: Hand
   npcHand?: Hand
@@ -206,7 +172,6 @@ export interface DebugSnapshot {
   npcDir?: Direction
   lastJankenResult?: RoundResult
   lastAchiResult?: RoundResult
-  /** countdown 中の現在ステップ */
   countdownStep: number
 }
 
@@ -218,7 +183,6 @@ export class AchiMuiteHoiScene extends Scene {
   private character!: NpcCharacter
   private characterDisplay: CharacterDisplay | null = null
 
-  // state
   private phase: Phase = 'jankenCountdown'
   private score = { p1: 0, p2: 0 }
   private attacker?: 'p1' | 'p2'
@@ -231,19 +195,22 @@ export class AchiMuiteHoiScene extends Scene {
   private countdownStep = 0
   private elapsed = 0
 
-  // UI nodes
+  // UI
   private bgFlash!: Graphics
-  private headerText!: Text
   private scoreText!: Text
-  private roleText!: Text
   private countdownText!: Text
-  private playerHandText!: Text
-  private npcHandText!: Text
+  private roleText!: Text
+  private resultLabelText!: Text
+  private forfeitText!: Text
   private matchEndText!: Text
-  private jankenButtonContainer!: Container
-  private jankenButtonGraphics: Graphics[] = []
-  private achiButtonContainer!: Container
-  private achiButtonGraphics: Graphics[] = []
+
+  // ジャンケンカード（プレイヤー3枚 + NPC1枚）
+  private jankenPlayerCards: SelectionCard[] = []
+  private jankenNpcCard!: SelectionCard
+
+  // 方向カード（プレイヤー4枚 + NPC1枚）
+  private dirPlayerCards: SelectionCard[] = []
+  private dirNpcCard!: SelectionCard
 
   constructor(opts: AchiMuiteHoiSceneOptions = {}) {
     super()
@@ -257,13 +224,11 @@ export class AchiMuiteHoiScene extends Scene {
       this.character = NPC_CHARACTERS[Math.min(idx, NPC_CHARACTERS.length - 1)]
     }
     this.ai = opts.ai ?? createAIFromCharacter(this.character, this.random)
-
     this.buildUi()
   }
 
-  // ---------- UI ----------
-
   private buildUi(): void {
+    // 背景
     const bgTop = new Graphics()
       .rect(0, 0, STAGE_WIDTH, STAGE_HEIGHT / 2)
       .fill({ color: BG_COLOR_TOP })
@@ -279,112 +244,158 @@ export class AchiMuiteHoiScene extends Scene {
     this.bgFlash.alpha = 0
     this.addChild(this.bgFlash)
 
-    // 左上 YOU
-    const youLabel = new Text({ text: 'YOU', style: HEADER_STYLE })
-    youLabel.position.set(24, 20)
-    this.addChild(youLabel)
-
-    // 上部中央: POINTS ヘッダ (round ではなく point で表示)
-    this.headerText = new Text({
-      text: `POINTS (FIRST TO ${BEST_OF_WINS})`,
+    // HUD
+    const headerText = new Text({
+      text: `先取 ${BEST_OF_WINS} ポイント`,
       style: HEADER_STYLE,
     })
-    this.headerText.anchor.set(0.5, 0)
-    this.headerText.position.set(STAGE_WIDTH / 2, 20)
-    this.addChild(this.headerText)
+    headerText.position.set(20, 16)
+    this.addChild(headerText)
 
-    // 上部: スコア
     this.scoreText = new Text({
-      text: `${this.score.p1} - ${this.score.p2}`,
+      text: `あなた ${this.score.p1} - ${this.score.p2} 相手`,
       style: SCORE_STYLE,
     })
     this.scoreText.anchor.set(0.5, 0)
-    this.scoreText.position.set(STAGE_WIDTH / 2, 50)
+    this.scoreText.position.set(STAGE_WIDTH / 2, 14)
     this.addChild(this.scoreText)
 
-    // 右上: CharacterDisplay
+    // NPC エリア
+    const npcAreaLabel = new Text({ text: '相手', style: AREA_LABEL_STYLE })
+    npcAreaLabel.position.set(20, NPC_CARD_Y + SELECTION_CARD_H / 2 - 8)
+    this.addChild(npcAreaLabel)
+
     this.characterDisplay = new CharacterDisplay(this.character)
-    this.characterDisplay.position.set(STAGE_WIDTH - 90, 80)
+    this.characterDisplay.position.set(STAGE_WIDTH - 100, 90)
     this.addChild(this.characterDisplay)
 
-    // 中央上部: role 表示 (achi phase 中に「あなたが攻め!」「あなたが受け!」)
-    this.roleText = new Text({ text: '', style: HEADER_STYLE })
-    this.roleText.anchor.set(0.5)
-    this.roleText.position.set(STAGE_WIDTH / 2, 100)
-    this.roleText.visible = false
-    this.addChild(this.roleText)
+    // NPC ジャンケンカード（hidden）
+    this.jankenNpcCard = new SelectionCard({
+      emoji: '?',
+      label: '',
+      keyHint: '',
+    })
+    this.jankenNpcCard.setState('hidden')
+    this.jankenNpcCard.position.set(
+      STAGE_WIDTH / 2 - SELECTION_CARD_W / 2,
+      NPC_CARD_Y
+    )
+    this.addChild(this.jankenNpcCard)
 
-    // 中央: countdown
+    // NPC 方向カード（hidden、初期非表示）
+    this.dirNpcCard = new SelectionCard({ emoji: '?', label: '', keyHint: '' })
+    this.dirNpcCard.setState('hidden')
+    this.dirNpcCard.position.set(
+      STAGE_WIDTH / 2 - SELECTION_CARD_W / 2,
+      NPC_CARD_Y
+    )
+    this.dirNpcCard.visible = false
+    this.addChild(this.dirNpcCard)
+
+    // カウントダウン
     this.countdownText = new Text({
       text: JANKEN_COUNTDOWN_TEXTS[0],
       style: COUNTDOWN_STYLE,
     })
     this.countdownText.anchor.set(0.5)
-    this.countdownText.position.set(STAGE_WIDTH / 2, STAGE_HEIGHT / 2 - 60)
+    this.countdownText.position.set(STAGE_WIDTH / 2, STAGE_HEIGHT / 2 - 40)
     this.addChild(this.countdownText)
 
-    // reveal 用の表示 (左=自分, 右=NPC)
-    this.playerHandText = new Text({ text: '', style: REVEAL_HAND_STYLE })
-    this.playerHandText.anchor.set(0.5)
-    this.playerHandText.position.set(
-      STAGE_WIDTH / 2 - 130,
-      STAGE_HEIGHT / 2 + 10
-    )
-    this.playerHandText.visible = false
-    this.addChild(this.playerHandText)
+    // ロール表示（あっちむいてホイフェーズ）
+    this.roleText = new Text({ text: '', style: ROLE_STYLE })
+    this.roleText.anchor.set(0.5)
+    this.roleText.position.set(STAGE_WIDTH / 2, STAGE_HEIGHT / 2 - 40)
+    this.roleText.visible = false
+    this.addChild(this.roleText)
 
-    this.npcHandText = new Text({ text: '', style: REVEAL_HAND_STYLE })
-    this.npcHandText.anchor.set(0.5)
-    this.npcHandText.position.set(STAGE_WIDTH / 2 + 130, STAGE_HEIGHT / 2 + 10)
-    this.npcHandText.visible = false
-    this.addChild(this.npcHandText)
+    // 勝敗ラベル
+    this.resultLabelText = new Text({ text: '', style: RESULT_LABEL_STYLE })
+    this.resultLabelText.anchor.set(0.5)
+    this.resultLabelText.position.set(STAGE_WIDTH / 2, STAGE_HEIGHT / 2 + 20)
+    this.resultLabelText.visible = false
+    this.addChild(this.resultLabelText)
 
-    // matchEnd メッセージ
+    // 没収テキスト
+    this.forfeitText = new Text({
+      text: '選ばなかった！負け！',
+      style: FORFEIT_STYLE,
+    })
+    this.forfeitText.anchor.set(0.5)
+    this.forfeitText.position.set(STAGE_WIDTH / 2, STAGE_HEIGHT / 2 - 40)
+    this.forfeitText.visible = false
+    this.addChild(this.forfeitText)
+
+    // matchEnd
     this.matchEndText = new Text({ text: '', style: MATCH_END_STYLE })
     this.matchEndText.anchor.set(0.5)
     this.matchEndText.position.set(STAGE_WIDTH / 2, STAGE_HEIGHT / 2)
     this.matchEndText.visible = false
     this.addChild(this.matchEndText)
 
-    // 下: janken 3 ボタン (✊ ✌ ✋)
-    this.jankenButtonContainer = new Container()
-    this.addChild(this.jankenButtonContainer)
-    for (const b of JANKEN_BUTTONS) {
-      const g = new Graphics()
-        .circle(0, 0, BUTTON_RADIUS)
-        .fill({ color: 0xffffff, alpha: 0.18 })
-        .stroke({ color: 0xffffff, width: 2 })
-      g.position.set(b.x, BUTTON_Y)
-      this.jankenButtonContainer.addChild(g)
-      this.jankenButtonGraphics.push(g)
+    // ===== プレイヤー ジャンケンカード 3枚（横一列） =====
+    const youLabelJanken = new Text({ text: 'あなた', style: AREA_LABEL_STYLE })
+    youLabelJanken.anchor.set(0, 1)
+    youLabelJanken.position.set(
+      (STAGE_WIDTH - JANKEN_ROW_W) / 2,
+      PLAYER_CARDS_CENTER_Y - SELECTION_CARD_H / 2 - 8
+    )
+    this.addChild(youLabelJanken)
 
-      const t = new Text({ text: HAND_ICON[b.hand], style: BUTTON_STYLE })
-      t.anchor.set(0.5)
-      t.position.set(b.x, BUTTON_Y)
-      this.jankenButtonContainer.addChild(t)
+    const jankenStartX = (STAGE_WIDTH - JANKEN_ROW_W) / 2
+    for (let i = 0; i < JANKEN_CARDS.length; i++) {
+      const spec = JANKEN_CARDS[i]
+      const card = new SelectionCard({
+        emoji: spec.emoji,
+        label: spec.label,
+        keyHint: spec.keyHint,
+      })
+      card.position.set(
+        jankenStartX + i * (SELECTION_CARD_W + CARD_GAP),
+        PLAYER_CARDS_CENTER_Y - SELECTION_CARD_H / 2
+      )
+      card.eventMode = 'static'
+      card.cursor = 'pointer'
+      const hand = spec.hand
+      card.on('pointertap', () => {
+        if (this.phase === 'jankenCountdown') this.setPlayerHand(hand)
+      })
+      this.addChild(card)
+      this.jankenPlayerCards.push(card)
     }
 
-    // 下: achi 4 ボタン (中央 ✕)
-    this.achiButtonContainer = new Container()
-    this.achiButtonContainer.visible = false
-    this.addChild(this.achiButtonContainer)
-    for (const b of ACHI_BUTTONS) {
-      const g = new Graphics()
-        .circle(0, 0, BUTTON_RADIUS)
-        .fill({ color: 0xffffff, alpha: 0.18 })
-        .stroke({ color: 0xffffff, width: 2 })
-      g.position.set(b.x, b.y)
-      this.achiButtonContainer.addChild(g)
-      this.achiButtonGraphics.push(g)
+    // ===== プレイヤー 方向カード 4枚（十字配置） =====
+    // 十字の中心は DIR_CENTER_X, DIR_CENTER_Y
+    // 上: (center, center - gap)  左: (center - gap, center)
+    // 右: (center + gap, center)  下: (center, center + gap)
+    const dirPositions: Record<Direction, { x: number; y: number }> = {
+      up: { x: DIR_CENTER_X, y: DIR_CENTER_Y - DIR_GAP },
+      left: { x: DIR_CENTER_X - DIR_GAP, y: DIR_CENTER_Y },
+      right: { x: DIR_CENTER_X + DIR_GAP, y: DIR_CENTER_Y },
+      down: { x: DIR_CENTER_X, y: DIR_CENTER_Y + DIR_GAP },
+    }
 
-      const t = new Text({ text: DIR_ICON[b.dir], style: BUTTON_STYLE })
-      t.anchor.set(0.5)
-      t.position.set(b.x, b.y)
-      this.achiButtonContainer.addChild(t)
+    for (const spec of DIR_CARDS) {
+      const card = new SelectionCard({
+        emoji: spec.emoji,
+        label: spec.label,
+        keyHint: spec.keyHint,
+      })
+      const pos = dirPositions[spec.dir]
+      card.position.set(
+        pos.x - SELECTION_CARD_W / 2,
+        pos.y - SELECTION_CARD_H / 2
+      )
+      card.visible = false // 初期は非表示
+      card.eventMode = 'static'
+      card.cursor = 'pointer'
+      const dir = spec.dir
+      card.on('pointertap', () => {
+        if (this.phase === 'achiCountdown') this.setPlayerDir(dir)
+      })
+      this.addChild(card)
+      this.dirPlayerCards.push(card)
     }
   }
-
-  // ---------- lifecycle ----------
 
   override enter(): void {
     this.input = new InputManager({ target: this.inputTarget })
@@ -394,6 +405,8 @@ export class AchiMuiteHoiScene extends Scene {
 
   override update(deltaMs: number): void {
     this.elapsed += deltaMs
+    for (const card of this.jankenPlayerCards) card.tick(deltaMs)
+    for (const card of this.dirPlayerCards) card.tick(deltaMs)
 
     switch (this.phase) {
       case 'jankenCountdown':
@@ -427,10 +440,9 @@ export class AchiMuiteHoiScene extends Scene {
     super.destroyScene()
   }
 
-  // ---------- input ----------
+  // ---------- 入力 ----------
 
   private handleAction = (action: InputAction): void => {
-    // janken phase の countdown 中だけ 1/2/3 を受け付ける。
     if (this.phase === 'jankenCountdown') {
       switch (action) {
         case 'select1':
@@ -445,10 +457,7 @@ export class AchiMuiteHoiScene extends Scene {
         default:
           break
       }
-      return
-    }
-    // achi phase の countdown 中だけ ↑↓←→ を受け付ける。
-    if (this.phase === 'achiCountdown') {
+    } else if (this.phase === 'achiCountdown') {
       switch (action) {
         case 'up':
           this.setPlayerDir('up')
@@ -465,125 +474,107 @@ export class AchiMuiteHoiScene extends Scene {
         default:
           break
       }
-      return
     }
-    // 他 phase は意図的に no-op (reveal/flash/matchEnd 中の入力は無視)。
   }
 
-  private handlePointer = (ev: InputPointerEvent): void => {
-    if (this.phase === 'jankenCountdown') {
-      for (const b of JANKEN_BUTTONS) {
-        const dx = ev.x - b.x
-        const dy = ev.y - BUTTON_Y
-        if (dx * dx + dy * dy <= BUTTON_RADIUS * BUTTON_RADIUS) {
-          this.setPlayerHand(b.hand)
-          return
-        }
-      }
-      return
-    }
-    if (this.phase === 'achiCountdown') {
-      for (const b of ACHI_BUTTONS) {
-        const dx = ev.x - b.x
-        const dy = ev.y - b.y
-        if (dx * dx + dy * dy <= BUTTON_RADIUS * BUTTON_RADIUS) {
-          this.setPlayerDir(b.dir)
-          return
-        }
-      }
-      return
-    }
+  private handlePointer = (_ev: InputPointerEvent): void => {
+    void _ev
   }
 
   private setPlayerHand(hand: Hand): void {
     this.playerHand = hand
-    for (let i = 0; i < JANKEN_BUTTONS.length; i++) {
-      drawButton(this.jankenButtonGraphics[i], JANKEN_BUTTONS[i].hand === hand)
+    for (let i = 0; i < JANKEN_CARDS.length; i++) {
+      this.jankenPlayerCards[i].setState(
+        JANKEN_CARDS[i].hand === hand ? 'selected' : 'idle'
+      )
     }
   }
 
   private setPlayerDir(dir: Direction): void {
     this.playerDir = dir
-    for (let i = 0; i < ACHI_BUTTONS.length; i++) {
-      drawButton(this.achiButtonGraphics[i], ACHI_BUTTONS[i].dir === dir)
+    for (let i = 0; i < DIR_CARDS.length; i++) {
+      this.dirPlayerCards[i].setState(
+        DIR_CARDS[i].dir === dir ? 'selected' : 'idle'
+      )
     }
   }
 
-  // ---------- janken phase ----------
-
-  /**
-   * countdown の経過時間からステップを進め、必要ならテキストを更新する。
-   * tickJankenCountdown / tickAchiCountdown 共通ロジック。
-   *
-   * @param totalMs countdown 合計 ms (これを超えたら finished=true)
-   * @param stepMs  1 ステップの ms (= COUNTDOWN_STEP_MS)
-   * @param texts   ステップごとのテキスト
-   * @returns { step: 進んだ後の countdownStep, finished: totalMs を超えたか }
-   */
-  private progressCountdown(
-    totalMs: number,
-    stepMs: number,
-    texts: readonly string[]
-  ): { step: number; finished: boolean } {
-    const nextStep = Math.min(Math.floor(this.elapsed / stepMs), texts.length)
-    if (nextStep > this.countdownStep) {
-      this.countdownStep = nextStep
-      if (nextStep < texts.length) {
-        this.countdownText.text = texts[nextStep]
-      }
-    }
-    return { step: this.countdownStep, finished: this.elapsed >= totalMs }
-  }
+  // ---------- ジャンケンフェーズ ----------
 
   private tickJankenCountdown(): void {
-    const { finished } = this.progressCountdown(
-      JANKEN_COUNTDOWN_TOTAL_MS,
-      COUNTDOWN_STEP_MS,
-      JANKEN_COUNTDOWN_TEXTS
+    const nextStep = Math.min(
+      Math.floor(this.elapsed / COUNTDOWN_STEP_MS),
+      JANKEN_COUNTDOWN_TEXTS.length
     )
-    if (finished) {
+    if (nextStep > this.countdownStep) {
+      this.countdownStep = nextStep
+      if (nextStep < JANKEN_COUNTDOWN_TEXTS.length) {
+        this.countdownText.text = JANKEN_COUNTDOWN_TEXTS[nextStep]
+      }
+    }
+    if (this.elapsed >= JANKEN_COUNTDOWN_TOTAL_MS) {
       this.enterJankenReveal()
     }
   }
 
   private enterJankenReveal(): void {
-    // プレイヤー未選択ならランダム救済。
+    // 未選択 = forfeit（即負け）
     if (!this.playerHand) {
-      const hands: Hand[] = ['rock', 'scissors', 'paper']
-      const idx = Math.floor(this.random.next() * hands.length)
-      this.playerHand = hands[Math.min(idx, hands.length - 1)]
-    }
-    // NPC の手 (classic_rps として 3 手から選ぶ)。
-    const npcMove = this.ai.chooseHand('classic_rps')
-    // 'well' は classic_rps では契約違反。rock 固定だと AI のクセが偏るので、
-    // 3 手 (rock/scissors/paper) から再抽選する。
-    if (npcMove === 'well') {
-      console.warn(
-        '[AchiMuiteHoiScene] NPC returned well for classic_rps; re-rolling among rock/scissors/paper'
-      )
-      const hands: Hand[] = ['rock', 'scissors', 'paper']
-      const idx = Math.floor(this.random.next() * 3)
-      this.npcHand = hands[Math.min(idx, hands.length - 1)]
-    } else {
-      this.npcHand = npcMove as Hand
+      this.enterForfeit('janken')
+      return
     }
 
+    const npcMove = this.ai.chooseHand('classic_rps')
+    this.npcHand = npcMove === 'well' ? 'rock' : (npcMove as Hand)
     this.lastJankenResult = judgeClassicRps(this.playerHand, this.npcHand)
+
+    // プレイヤーカード確定
+    for (let i = 0; i < JANKEN_CARDS.length; i++) {
+      this.jankenPlayerCards[i].setState(
+        JANKEN_CARDS[i].hand === this.playerHand ? 'confirmed' : 'idle'
+      )
+    }
+
+    // NPC カード開く
+    const npcMeta = JANKEN_NPC_META[this.npcHand]
+    const newNpcCard = new SelectionCard({
+      emoji: npcMeta.emoji,
+      label: npcMeta.label,
+      keyHint: '',
+    })
+    newNpcCard.setState('confirmed')
+    newNpcCard.position.set(STAGE_WIDTH / 2 - SELECTION_CARD_W / 2, NPC_CARD_Y)
+    this.jankenNpcCard.destroy({ children: true })
+    this.addChild(newNpcCard)
+    this.jankenNpcCard = newNpcCard
+
+    this.characterDisplay?.setHand(this.npcHand)
+
+    const resultLabel =
+      this.lastJankenResult === 'win'
+        ? '✨ 勝ち！（攻め）'
+        : this.lastJankenResult === 'lose'
+          ? '💀 負け（受け）'
+          : '🤝 引き分け'
+    this.resultLabelText.text = resultLabel
+    this.resultLabelText.style = {
+      ...RESULT_LABEL_STYLE,
+      fill:
+        this.lastJankenResult === 'win'
+          ? COLOR_WIN
+          : this.lastJankenResult === 'lose'
+            ? COLOR_LOSE
+            : COLOR_DRAW,
+    }
+    this.resultLabelText.visible = true
 
     this.phase = 'jankenReveal'
     this.elapsed = 0
     this.countdownText.visible = false
-    this.playerHandText.text = HAND_ICON[this.playerHand]
-    this.npcHandText.text = HAND_ICON[this.npcHand]
-    this.playerHandText.visible = true
-    this.npcHandText.visible = true
-    this.characterDisplay?.setHand(this.npcHand)
   }
 
   private tickJankenReveal(): void {
-    if (this.elapsed >= REVEAL_HOLD_MS) {
-      this.enterJankenFlash()
-    }
+    if (this.elapsed >= REVEAL_HOLD_MS) this.enterJankenFlash()
   }
 
   private enterJankenFlash(): void {
@@ -597,117 +588,142 @@ export class AchiMuiteHoiScene extends Scene {
           : COLOR_DRAW
     this.bgFlash.clear()
     this.bgFlash.rect(0, 0, STAGE_WIDTH, STAGE_HEIGHT).fill({ color })
-    this.bgFlash.alpha = 0.5
+    this.bgFlash.alpha = 0.45
   }
 
   private tickJankenFlash(): void {
     const t = Math.min(this.elapsed / FLASH_MS, 1)
-    this.bgFlash.alpha = 0.5 * (1 - t)
-    if (this.elapsed >= FLASH_MS) {
-      this.afterJankenFlash()
-    }
+    this.bgFlash.alpha = 0.45 * (1 - t)
+    if (this.elapsed >= FLASH_MS) this.afterJankenFlash()
   }
 
   private afterJankenFlash(): void {
-    // draw → 再じゃんけん
     if (this.lastJankenResult === 'draw') {
       this.resetForJankenRound()
       return
     }
-    // 勝敗確定 → attacker を決めて achi phase へ
     this.attacker = this.lastJankenResult === 'win' ? 'p1' : 'p2'
     this.enterAchiCountdown()
   }
 
-  // ---------- achi phase ----------
+  // ---------- あっちむいてホイフェーズ ----------
 
   private enterAchiCountdown(): void {
     this.phase = 'achiCountdown'
     this.elapsed = 0
     this.countdownStep = 0
-    this.countdownText.text = ACHI_COUNTDOWN_TEXTS[0]
-    this.countdownText.visible = true
-    // janken の手 reveal 用テキストは隠す。
-    // achi phase の reveal 時に同じ Text オブジェクトを使い回して方向アイコン
-    // (DIR_ICON) を表示するため、ここで一度クリアする。
-    // (専用 playerDirText を設けない簡易構成。デザイン変更時は再検討)
-    this.playerHandText.visible = false
-    this.npcHandText.visible = false
-    // ボタン切替: janken hide, achi show
-    this.jankenButtonContainer.visible = false
-    this.achiButtonContainer.visible = true
-    // ボタンハイライト解除
-    for (const g of this.achiButtonGraphics) {
-      drawButton(g, false)
-    }
-    // role 表示
-    this.roleText.text =
-      this.attacker === 'p1'
-        ? 'あなたが攻め! 方向を指せ'
-        : 'あなたが受け! 別の方向を向け'
-    this.roleText.visible = true
-    // playerDir/npcDir はリセット
     this.playerDir = undefined
     this.npcDir = undefined
+
+    // ジャンケンカード非表示 → 方向カード表示
+    for (const card of this.jankenPlayerCards) card.visible = false
+    this.jankenNpcCard.visible = false
+    for (const card of this.dirPlayerCards) {
+      card.setState('idle')
+      card.visible = true
+    }
+    this.dirNpcCard.visible = true
+
+    // ロール表示
+    this.roleText.text =
+      this.attacker === 'p1'
+        ? '👆 あなたが攻め！ 方向を指せ'
+        : '🛡 あなたが受け！ 別の方向を向け'
+    this.roleText.visible = true
+    this.resultLabelText.visible = false
+
+    this.countdownText.text = ACHI_COUNTDOWN_TEXTS[0]
+    this.countdownText.visible = true
   }
 
   private tickAchiCountdown(): void {
-    const { finished } = this.progressCountdown(
-      ACHI_COUNTDOWN_TOTAL_MS,
-      COUNTDOWN_STEP_MS,
-      ACHI_COUNTDOWN_TEXTS
+    const nextStep = Math.min(
+      Math.floor(this.elapsed / COUNTDOWN_STEP_MS),
+      ACHI_COUNTDOWN_TEXTS.length
     )
-    if (finished) {
+    if (nextStep > this.countdownStep) {
+      this.countdownStep = nextStep
+      if (nextStep < ACHI_COUNTDOWN_TEXTS.length) {
+        this.countdownText.text = ACHI_COUNTDOWN_TEXTS[nextStep]
+      }
+    }
+    if (this.elapsed >= ACHI_COUNTDOWN_TOTAL_MS) {
       this.enterAchiReveal()
     }
   }
 
   private enterAchiReveal(): void {
-    // プレイヤー未選択ならランダム救済。
+    // 未選択 = forfeit
     if (!this.playerDir) {
-      const dirs: Direction[] = ['up', 'down', 'left', 'right']
-      const idx = Math.floor(this.random.next() * dirs.length)
-      this.playerDir = dirs[Math.min(idx, dirs.length - 1)]
+      this.enterForfeit('achi')
+      return
     }
+
     this.npcDir = this.ai.chooseDirection()
 
-    // attacker 視点で一致判定。
-    // attacker=p1 (プレイヤー攻め): attackerDir=playerDir, defenderDir=npcDir
-    // attacker=p2 (NPC 攻め): attackerDir=npcDir, defenderDir=playerDir
     const attackerDir = this.attacker === 'p1' ? this.playerDir : this.npcDir
     const defenderDir = this.attacker === 'p1' ? this.npcDir : this.playerDir
     this.lastAchiResult = judgeAchiPhase(attackerDir, defenderDir)
 
+    // プレイヤー方向カード確定
+    for (let i = 0; i < DIR_CARDS.length; i++) {
+      this.dirPlayerCards[i].setState(
+        DIR_CARDS[i].dir === this.playerDir ? 'confirmed' : 'idle'
+      )
+    }
+
+    // NPC 方向カード開く
+    const npcDirMeta = DIR_NPC_META[this.npcDir]
+    const newDirNpcCard = new SelectionCard({
+      emoji: npcDirMeta.emoji,
+      label: npcDirMeta.label,
+      keyHint: '',
+    })
+    newDirNpcCard.setState('confirmed')
+    newDirNpcCard.position.set(
+      STAGE_WIDTH / 2 - SELECTION_CARD_W / 2,
+      NPC_CARD_Y
+    )
+    this.dirNpcCard.destroy({ children: true })
+    this.addChild(newDirNpcCard)
+    this.dirNpcCard = newDirNpcCard
+
+    // 一致判定の結果表示
+    const hit = this.lastAchiResult === 'win'
+    const playerView = hit ? (this.attacker === 'p1' ? 'win' : 'lose') : 'draw'
+    const resultLabel =
+      playerView === 'win'
+        ? '✨ 一致！ポイント獲得！'
+        : playerView === 'lose'
+          ? '💀 一致...ポイント取られた'
+          : '🔄 不一致。やり直し'
+    this.resultLabelText.text = resultLabel
+    this.resultLabelText.style = {
+      ...RESULT_LABEL_STYLE,
+      fill:
+        playerView === 'win'
+          ? COLOR_WIN
+          : playerView === 'lose'
+            ? COLOR_LOSE
+            : COLOR_DRAW,
+    }
+    this.resultLabelText.visible = true
+
     this.phase = 'achiReveal'
     this.elapsed = 0
     this.countdownText.visible = false
-    this.playerHandText.text = DIR_ICON[this.playerDir]
-    this.npcHandText.text = DIR_ICON[this.npcDir]
-    this.playerHandText.visible = true
-    this.npcHandText.visible = true
+    this.roleText.visible = false
   }
 
   private tickAchiReveal(): void {
-    if (this.elapsed >= REVEAL_HOLD_MS) {
-      this.enterAchiFlash()
-    }
+    if (this.elapsed >= REVEAL_HOLD_MS) this.enterAchiFlash()
   }
 
   private enterAchiFlash(): void {
     this.phase = 'achiFlash'
     this.elapsed = 0
-    // attacker 視点で一致なら 'win' (= attacker point)。
-    // プレイヤー視点では: attacker=p1 で win なら player point, attacker=p2 で win なら npc point。
-    // playerView は背景フラッシュ色の選択にのみ使う。
-    // lastAchiResult === 'lose' (= 方向が一致せず) のケースは「どちらにも
-    // point が入らない」中立状態なので、playerView 上では 'draw' に丸めて
-    // COLOR_DRAW で描画する。
-    const playerView: RoundResult =
-      this.lastAchiResult === 'win'
-        ? this.attacker === 'p1'
-          ? 'win'
-          : 'lose'
-        : 'draw' // 'lose' (一致せず) は playerView の color 選択上 draw 扱いにする
+    const hit = this.lastAchiResult === 'win'
+    const playerView = hit ? (this.attacker === 'p1' ? 'win' : 'lose') : 'draw'
     const color =
       playerView === 'win'
         ? COLOR_WIN
@@ -716,32 +732,51 @@ export class AchiMuiteHoiScene extends Scene {
           : COLOR_DRAW
     this.bgFlash.clear()
     this.bgFlash.rect(0, 0, STAGE_WIDTH, STAGE_HEIGHT).fill({ color })
-    this.bgFlash.alpha = 0.5
+    this.bgFlash.alpha = 0.45
   }
 
   private tickAchiFlash(): void {
     const t = Math.min(this.elapsed / FLASH_MS, 1)
-    this.bgFlash.alpha = 0.5 * (1 - t)
-    if (this.elapsed >= FLASH_MS) {
-      this.afterAchiFlash()
-    }
+    this.bgFlash.alpha = 0.45 * (1 - t)
+    if (this.elapsed >= FLASH_MS) this.afterAchiFlash()
   }
 
   private afterAchiFlash(): void {
-    // 一致した場合、attacker に 1 point。
     if (this.lastAchiResult === 'win') {
       if (this.attacker === 'p1') this.score.p1++
       else this.score.p2++
-      this.scoreText.text = `${this.score.p1} - ${this.score.p2}`
+      this.scoreText.text = `あなた ${this.score.p1} - ${this.score.p2} 相手`
     }
-    // 先取判定
     if (this.score.p1 >= BEST_OF_WINS || this.score.p2 >= BEST_OF_WINS) {
       this.enterMatchEnd()
       return
     }
-    // 続行 → 再じゃんけん
     this.resetForJankenRound()
   }
+
+  // ---------- forfeit ----------
+
+  private enterForfeit(phase: 'janken' | 'achi'): void {
+    this.score.p2++
+    this.scoreText.text = `あなた ${this.score.p1} - ${this.score.p2} 相手`
+    this.countdownText.visible = false
+    this.roleText.visible = false
+    this.forfeitText.visible = true
+
+    // フェーズを reveal に倒して elapsed を使う
+    this.phase = phase === 'janken' ? 'jankenReveal' : 'achiReveal'
+    this.elapsed = 0
+    this.lastJankenResult = 'lose'
+    this.lastAchiResult = undefined
+
+    if (this.score.p1 >= BEST_OF_WINS || this.score.p2 >= BEST_OF_WINS) {
+      setTimeout(() => this.enterMatchEnd(), 800)
+    } else {
+      setTimeout(() => this.resetForJankenRound(), 1200)
+    }
+  }
+
+  // ---------- リセット ----------
 
   private resetForJankenRound(): void {
     this.phase = 'jankenCountdown'
@@ -754,30 +789,50 @@ export class AchiMuiteHoiScene extends Scene {
     this.lastJankenResult = undefined
     this.lastAchiResult = undefined
     this.attacker = undefined
+
     this.countdownText.text = JANKEN_COUNTDOWN_TEXTS[0]
     this.countdownText.visible = true
-    this.playerHandText.visible = false
-    this.npcHandText.visible = false
+    this.resultLabelText.visible = false
     this.roleText.visible = false
-    this.jankenButtonContainer.visible = true
-    this.achiButtonContainer.visible = false
-    this.characterDisplay?.setHand(undefined)
-    for (const g of this.jankenButtonGraphics) {
-      drawButton(g, false)
+    this.forfeitText.visible = false
+
+    // ジャンケンカード表示
+    for (const card of this.jankenPlayerCards) {
+      card.setState('idle')
+      card.visible = true
     }
+    // NPC ジャンケンカードをリセット
+    const resetNpc = new SelectionCard({ emoji: '?', label: '', keyHint: '' })
+    resetNpc.setState('hidden')
+    resetNpc.position.set(STAGE_WIDTH / 2 - SELECTION_CARD_W / 2, NPC_CARD_Y)
+    this.jankenNpcCard.destroy({ children: true })
+    this.addChild(resetNpc)
+    this.jankenNpcCard = resetNpc
+    this.jankenNpcCard.visible = true
+
+    // 方向カード非表示
+    for (const card of this.dirPlayerCards) card.visible = false
+    this.dirNpcCard.visible = false
+
+    this.characterDisplay?.setHand(undefined)
   }
+
+  // ---------- matchEnd ----------
 
   private enterMatchEnd(): void {
     this.phase = 'matchEnd'
     this.elapsed = 0
     const win = this.score.p1 >= BEST_OF_WINS
-    this.matchEndText.text = win ? 'YOU WIN!' : 'YOU LOSE...'
+    this.matchEndText.text = win ? '🎉 YOU WIN!' : '💀 YOU LOSE...'
     this.matchEndText.style = {
       ...MATCH_END_STYLE,
       fill: win ? COLOR_WIN : COLOR_LOSE,
     }
     this.matchEndText.visible = true
     this.countdownText.visible = false
+    this.resultLabelText.visible = false
+    this.roleText.visible = false
+    this.forfeitText.visible = false
   }
 
   private tickMatchEnd(): void {
@@ -788,18 +843,11 @@ export class AchiMuiteHoiScene extends Scene {
           : this.score.p2 >= BEST_OF_WINS
             ? 'lose'
             : 'draw'
-      // input.dispose は destroyScene で一元化。tickMatchEnd では呼ばない。
       this.exit({ next: 'result', result })
     }
   }
 
-  // ---------- test helper ----------
-
-  /**
-   * テストから内部 state を読むための公開フック。
-   * 本番コードからは呼ばないこと。
-   * @internal
-   */
+  /** @internal */
   getDebugSnapshot(): DebugSnapshot {
     return {
       phase: this.phase,

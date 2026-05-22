@@ -37,15 +37,15 @@ const fixedAi = (hand: Hand, dir: Direction): NpcAI => ({
 const advanceOneJankenAchiSet = (scene: AchiMuiteHoiScene): void => {
   // janken: countdown → reveal → flash → (achiCountdown へ)
   scene.update(JANKEN_COUNTDOWN_TOTAL_MS + 50) // countdown → reveal
-  scene.update(500) // reveal → flash
-  scene.update(700) // flash → afterFlash (= achiCountdown へ)
+  scene.update(700) // reveal → flash (REVEAL_HOLD_MS=600 を超える)
+  scene.update(800) // flash → afterFlash (FLASH_MS=700 を超える、= achiCountdown へ)
 }
 
 const advanceAchiPhase = (scene: AchiMuiteHoiScene): void => {
   // achi: countdown → reveal → flash → after
   scene.update(ACHI_COUNTDOWN_TOTAL_MS + 50)
-  scene.update(500)
   scene.update(700)
+  scene.update(800)
 }
 
 describe('AchiMuiteHoiScene (Issue #9)', () => {
@@ -195,8 +195,8 @@ describe('AchiMuiteHoiScene (Issue #9)', () => {
     expect(sMatch.phase).toBe('matchEnd')
     expect(sMatch.score).toEqual({ p1: 2, p2: 0 })
 
-    // 1000ms 経過で exit
-    scene.update(1100)
+    // 1000ms 経過で exit (MATCH_END_MS=1200)
+    scene.update(1300)
     expect(exitParams).toHaveLength(1)
     expect(exitParams[0].next).toBe('result')
     expect(exitParams[0].result).toBe('win')
