@@ -17,15 +17,12 @@ function getCtx(): AudioContext | null {
       return null
     }
   }
-  // suspended 状態は resume してから使う
-  if (ctx.state === 'suspended') {
-    void ctx.resume()
-  }
   return ctx
 }
 
 /**
  * 短い音を鳴らす。
+ * AudioContext が suspended の場合は resume() 完了後に発音する。
  * @param freq   周波数 (Hz)
  * @param type   波形
  * @param durationMs 発音時間 (ms)
@@ -40,24 +37,37 @@ function beep(
   const ac = getCtx()
   if (!ac) return
 
-  const osc = ac.createOscillator()
-  const gain = ac.createGain()
+  const play = (): void => {
+    const osc = ac.createOscillator()
+    const gain = ac.createGain()
 
-  osc.type = type
-  osc.frequency.setValueAtTime(freq, ac.currentTime)
+    osc.type = type
+    osc.frequency.setValueAtTime(freq, ac.currentTime)
 
-  gain.gain.setValueAtTime(gainVal, ac.currentTime)
-  // フェードアウト
-  gain.gain.exponentialRampToValueAtTime(
-    0.0001,
-    ac.currentTime + durationMs / 1000
-  )
+    gain.gain.setValueAtTime(gainVal, ac.currentTime)
+    // フェードアウト
+    gain.gain.exponentialRampToValueAtTime(
+      0.0001,
+      ac.currentTime + durationMs / 1000
+    )
 
-  osc.connect(gain)
-  gain.connect(ac.destination)
+    osc.connect(gain)
+    gain.connect(ac.destination)
+    osc.onended = (): void => {
+      gain.disconnect()
+    }
 
-  osc.start(ac.currentTime)
-  osc.stop(ac.currentTime + durationMs / 1000 + 0.01)
+    osc.start(ac.currentTime)
+    osc.stop(ac.currentTime + durationMs / 1000 + 0.01)
+  }
+
+  if (ac.state === 'suspended') {
+    ac.resume()
+      .then(play)
+      .catch(() => {})
+  } else {
+    play()
+  }
 }
 
 /** 結果に応じた SE を鳴らす。 */

@@ -301,6 +301,61 @@ countdown → reveal → flash → countdown ... → matchEnd
 - `forfeit` は独立フェーズ（`reveal` とは別）。`tickReveal` との並走なし
 - `BEST_OF_WINS = 2`（先取 2 勝）
 
+### 戦績永続化（stats.ts）
+
+`src/game/stats.ts` が LocalStorage に戦績を永続化する。
+
+```ts
+interface RoundStats {
+  win: number
+  lose: number
+  draw: number
+}
+type AllStats = Partial<Record<GameRuleType, RoundStats>>
+```
+
+- **DI 設計**: `StatsStorage` インターフェース（`getItem/setItem`）を引数に受け、デフォルト `localStorage`
+- テスト時はインメモリ実装を差し込む（`localStorage` 不要）
+- `saveAll` の quota exceeded は silent ignore（クラッシュよりゲーム継続を優先）
+- `RULE_LABEL: Record<GameRuleType, string>` は `constants.ts` で一元定義し、`ResultScene` / `TitleScene` 双方が import する
+
+#### ResultScene での表示
+
+`enter()` で `recordResult()` を呼び出し（コンストラクタでは呼ばない）、前後の勝率変化を表示する。
+
+```
+【Classic RPS】
+3勝 1敗 0分  全4戦
+勝率: 66.7% → 75.0% (+8.3%)
+```
+
+初戦は `(初戦)` 表示（`beforeRate === null && afterRate !== null` の条件で判定）。
+
+#### TitleScene での表示
+
+`getAllStats()` で全ルールの累計を取得し、記録があるルールのみ勝率テーブルとして表示する。
+
+| 勝率   | 色                 |
+| ------ | ------------------ |
+| ≥ 60%  | `COLOR_WIN`（緑）  |
+| ≤ 40%  | `COLOR_LOSE`（赤） |
+| その他 | `COLOR_DRAW`（黄） |
+
+### SE（se.ts）
+
+`src/game/se.ts` が Web Audio API オシレータで効果音を生成する。外部ファイル不要。
+
+| 関数             | 音                        | 用途       |
+| ---------------- | ------------------------- | ---------- |
+| `playSe('win')`  | C5→G5 上昇2音（sine）     | 勝利       |
+| `playSe('lose')` | E4→A3 下降2音（sawtooth） | 敗北       |
+| `playSe('draw')` | A4 単音（triangle）       | 引き分け   |
+| `playClick()`    | 880Hz 短音（square）      | カード選択 |
+
+- `AudioContext` はユーザー操作後に遅延初期化（ブラウザポリシー対応）
+- suspended 状態は `resume().then(play)` でチェーン発音（`void resume()` の競合を防止）
+- `OscillatorNode.onended` で `gain.disconnect()` を呼び GC を促進
+
 ### アセット戦略（将来）
 
 現状は絵文字（Text）で代替。将来的に `public/assets/hands/` に PNG を配置し Sprite に差し替える。`SelectionCard` の `emoji` prop を `imageKey` prop に移行する予定（Issue #24）。

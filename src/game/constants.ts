@@ -17,3 +17,12 @@ export const TEXT_SECONDARY = 0x4b5563 // gray-600
 export const COLOR_WIN = 0x22c55e // green-500
 export const COLOR_LOSE = 0xef4444 // red-500
 export const COLOR_DRAW = 0xeab308 // yellow-500
+
+import type { GameRuleType } from './types'
+
+export const RULE_LABEL: Record<GameRuleType, string> = {
+  classic_rps: 'Classic RPS',
+  ido_janken: 'Ido Janken',
+  achi_muite_hoi: 'Achi Muite Hoi',
+  glico: 'Glico',
+}

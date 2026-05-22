@@ -11,6 +11,7 @@ import {
   COLOR_DRAW,
   COLOR_LOSE,
   COLOR_WIN,
+  RULE_LABEL,
   STAGE_HEIGHT,
   STAGE_WIDTH,
 } from '../constants'
@@ -34,13 +35,6 @@ const HINT_STYLE = {
   fontSize: 22,
   fontFamily: 'Inter, system-ui, sans-serif',
 }
-const RULE_LABEL: Record<GameRuleType, string> = {
-  classic_rps: 'Classic RPS',
-  ido_janken: 'Ido Janken',
-  achi_muite_hoi: 'Achi Muite Hoi',
-  glico: 'Glico',
-}
-
 const resultMessage = (r: RoundResult): { text: string; color: number } => {
   switch (r) {
     case 'win':
@@ -56,20 +50,27 @@ export class ResultScene extends Scene {
   private hint: Text
   private blinkMs = 0
   private input = new InputEdgeDetector({ initialDelayMs: 400 })
+  private readonly _result: RoundResult
+  private readonly _rule: GameRuleType
 
   constructor(result: RoundResult, rule: GameRuleType = 'classic_rps') {
     super()
 
-    // 記録前の勝率を保存
+    this._result = result
+    this._rule = rule
+
+    // enter() 時に記録するため、ここでは before 勝率を先読みしておく
     const before = getStats(rule)
     const beforeRate = winRate(before)
 
-    // 記録
-    recordResult(rule, result)
-
-    // 記録後の戦績
-    const after = getStats(rule)
-    const afterRate = winRate(after)
+    // 記録後の見かけ上の戦績（enter() 前に UI を組み立てるため仮算出）
+    // 実際の recordResult は enter() で呼ぶ
+    const mockAfter = {
+      win: before.win + (result === 'win' ? 1 : 0),
+      lose: before.lose + (result === 'lose' ? 1 : 0),
+      draw: before.draw + (result === 'draw' ? 1 : 0),
+    }
+    const afterRate = winRate(mockAfter)
 
     // 背景
     const bgTop = new Graphics()
@@ -94,7 +95,7 @@ export class ResultScene extends Scene {
 
     // 戦績テキスト
     const ruleLabel = RULE_LABEL[rule]
-    const total = after.win + after.lose + after.draw
+    const total = mockAfter.win + mockAfter.lose + mockAfter.draw
     const rateStr =
       afterRate !== null ? `${(afterRate * 100).toFixed(1)}%` : '--'
     const prevRateStr =
@@ -106,12 +107,14 @@ export class ResultScene extends Scene {
         ? rateDiff >= 0
           ? `(+${(rateDiff * 100).toFixed(1)}%)`
           : `(${(rateDiff * 100).toFixed(1)}%)`
-        : '(初戦)'
+        : beforeRate === null && afterRate !== null
+          ? '(初戦)'
+          : ''
 
     const statsText = new Text({
       text: [
         `【${ruleLabel}】`,
-        `${after.win}勝 ${after.lose}敗 ${after.draw}分  全${total}戦`,
+        `${mockAfter.win}勝 ${mockAfter.lose}敗 ${mockAfter.draw}分  全${total}戦`,
         `勝率: ${prevRateStr} → ${rateStr} ${diffStr}`,
       ].join('\n'),
       style: { ...STATS_STYLE, align: 'center' as const },
@@ -130,12 +133,13 @@ export class ResultScene extends Scene {
     this.hint.x = STAGE_WIDTH / 2
     this.hint.y = STAGE_HEIGHT * 0.85
     this.addChild(this.hint)
-
-    // SE
-    playSe(result)
   }
 
   override enter(): void {
+    // 記録と SE は enter() で行う（コンストラクタ副作用を防止）
+    recordResult(this._rule, this._result)
+    playSe(this._result)
+
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     window.addEventListener('pointerdown', this.onPointerDown)

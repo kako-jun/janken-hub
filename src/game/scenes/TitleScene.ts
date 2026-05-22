@@ -14,6 +14,7 @@ import {
   COLOR_DRAW,
   COLOR_LOSE,
   COLOR_WIN,
+  RULE_LABEL,
   STAGE_HEIGHT,
   STAGE_WIDTH,
 } from '../constants'
@@ -44,13 +45,6 @@ const STATS_ROW_STYLE = {
   fontSize: 15,
   fontFamily: 'Inter, system-ui, sans-serif',
 } as const
-
-const RULE_SHORT: Record<GameRuleType, string> = {
-  classic_rps: 'Classic RPS',
-  ido_janken: 'Ido Janken',
-  achi_muite_hoi: 'Achi Muite Hoi',
-  glico: 'Glico',
-}
 
 export class TitleScene extends Scene {
   private hint: Text
@@ -121,7 +115,7 @@ export class TitleScene extends Scene {
               : COLOR_DRAW
 
       const row = new Text({
-        text: `${RULE_SHORT[rule]}  ${stats.win}W ${stats.lose}L ${stats.draw}D  勝率${rateStr} (${total}戦)`,
+        text: `${RULE_LABEL[rule]}  ${stats.win}W ${stats.lose}L ${stats.draw}D  勝率${rateStr} (${total}戦)`,
         style: { ...STATS_ROW_STYLE, fill: color },
       })
       row.anchor.set(0.5, 0)
