@@ -11,10 +11,15 @@ import { Scene } from '../Scene'
 import {
   BG_COLOR_BOTTOM,
   BG_COLOR_TOP,
+  COLOR_DRAW,
+  COLOR_LOSE,
+  COLOR_WIN,
   STAGE_HEIGHT,
   STAGE_WIDTH,
 } from '../constants'
 import { InputEdgeDetector } from '../InputEdgeDetector'
+import { getAllStats, winRate } from '../stats'
+import type { GameRuleType } from '../types'
 
 const TITLE_STYLE = {
   fill: 0xffffff,
@@ -32,6 +37,19 @@ const HINT_STYLE = {
   fontSize: 24,
   fontFamily: 'Inter, system-ui, sans-serif',
   fontWeight: 'bold' as const,
+}
+
+const STATS_ROW_STYLE = {
+  fill: 0xe5e7eb,
+  fontSize: 15,
+  fontFamily: 'Inter, system-ui, sans-serif',
+} as const
+
+const RULE_SHORT: Record<GameRuleType, string> = {
+  classic_rps: 'Classic RPS',
+  ido_janken: 'Ido Janken',
+  achi_muite_hoi: 'Achi Muite Hoi',
+  glico: 'Glico',
 }
 
 export class TitleScene extends Scene {
@@ -75,6 +93,42 @@ export class TitleScene extends Scene {
     this.hint.x = STAGE_WIDTH / 2
     this.hint.y = STAGE_HEIGHT * 0.7
     this.addChild(this.hint)
+
+    // 戦績テーブル（記録があるルールのみ表示）
+    this.buildStatsTable()
+  }
+
+  private buildStatsTable(): void {
+    const all = getAllStats()
+    const rules = Object.keys(all) as GameRuleType[]
+    if (rules.length === 0) return
+
+    const startY = STAGE_HEIGHT * 0.78
+    const ROW_H = 20
+
+    rules.forEach((rule, i) => {
+      const stats = all[rule]!
+      const rate = winRate(stats)
+      const rateStr = rate !== null ? `${(rate * 100).toFixed(0)}%` : '--'
+      const total = stats.win + stats.lose + stats.draw
+      const color =
+        rate === null
+          ? 0xe5e7eb
+          : rate >= 0.6
+            ? COLOR_WIN
+            : rate <= 0.4
+              ? COLOR_LOSE
+              : COLOR_DRAW
+
+      const row = new Text({
+        text: `${RULE_SHORT[rule]}  ${stats.win}W ${stats.lose}L ${stats.draw}D  勝率${rateStr} (${total}戦)`,
+        style: { ...STATS_ROW_STYLE, fill: color },
+      })
+      row.anchor.set(0.5, 0)
+      row.x = STAGE_WIDTH / 2
+      row.y = startY + i * ROW_H
+      this.addChild(row)
+    })
   }
 
   override enter(): void {

@@ -58,14 +58,14 @@ describe('App.handleExit (Issue #4)', () => {
     expect(startGame).toHaveBeenCalledWith('classic_rps')
   })
 
-  it("next='result' + result='win' で startResult('win')", () => {
+  it("next='result' + result='win' で startResult('win') が呼ばれる", () => {
     app.handleExit({ next: 'result', result: 'win' })
-    expect(startResult).toHaveBeenCalledWith('win')
+    expect(startResult).toHaveBeenCalledWith('win', undefined)
   })
 
   it("next='result' で result 未指定なら draw フォールバック", () => {
     app.handleExit({ next: 'result' })
-    expect(startResult).toHaveBeenCalledWith('draw')
+    expect(startResult).toHaveBeenCalledWith('draw', undefined)
   })
 
   it("next='title' で startTitle が呼ばれる", () => {

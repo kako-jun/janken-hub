@@ -12,6 +12,7 @@ export class App {
   app: Application
   private currentScene: Scene | null = null
   private isTransitioning = false
+  private currentRule: GameRuleType = 'classic_rps'
 
   constructor(app: Application) {
     this.app = app
@@ -47,6 +48,7 @@ export class App {
   async startGame(rule: GameRuleType): Promise<void> {
     if (this.isTransitioning) return
     this.isTransitioning = true
+    this.currentRule = rule
     try {
       // rule ごとに専用シーンへ dispatch。未実装ルール (#8-#10) は GameScene
       // プレースホルダのまま残し、後続 Issue で順次置き換える。
@@ -78,12 +80,13 @@ export class App {
     }
   }
 
-  async startResult(result: RoundResult): Promise<void> {
+  async startResult(result: RoundResult, rule?: GameRuleType): Promise<void> {
     if (this.isTransitioning) return
     this.isTransitioning = true
+    const resolvedRule = rule ?? this.currentRule
     try {
       const { ResultScene } = await import('./scenes/ResultScene')
-      this.replaceScene(new ResultScene(result))
+      this.replaceScene(new ResultScene(result, resolvedRule))
     } finally {
       this.isTransitioning = false
     }
@@ -113,7 +116,7 @@ export class App {
         break
       case 'result':
         // result 未指定は draw 扱い (GameScene が必ず result 付きで exit する)。
-        void this.startResult(param.result ?? 'draw')
+        void this.startResult(param.result ?? 'draw', param.rule)
         break
       case 'title':
         // 'title' は default と同じ扱い。明示ケースを残すのは意図の表明。
