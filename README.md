@@ -75,6 +75,10 @@ janken-hub/
 - [CLAUDE.md](./CLAUDE.md) — アーキテクチャと開発規約
 - [DESIGN.md](./DESIGN.md) — ビジュアル設計（カラー・タイポ・レイアウト）
 
+## 表示サイズ
+
+論理解像度は 800×600。canvas は CSS で拡大せず、`src/main.ts` の `renderer.resize()` と `stage.scale` で viewport に収まる実 canvas サイズへ合わせる。
+
 ## ライセンス
 
 MIT License — [LICENSE](LICENSE) 参照。

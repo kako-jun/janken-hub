@@ -50,10 +50,8 @@ State machine と Scene Graph を 1 つにまとめると、シーン破棄時�
 ### ステージサイズ 800 × 600 (4:3)
 
 レトロ感を出すための意図的な選択。`src/game/constants.ts` で固定値として
-定義し、`index.html` の CSS `aspect-ratio: 800 / 600` で 4:3 を保ったまま
-スマホでも縮小表示する。`autoDensity: true` が canvas の inline style に
-寸法を書き込むため、CSS で `width: auto !important; height: auto !important`
-を打ち消す必要がある（再発防止メモ参照）。
+定義し、`src/main.ts` の `renderer.resize()` と `stage.scale` で 4:3 を
+保ったまま viewport に合わせる。CSS では canvas を拡大しない。
 
 ### カラー定数を Tailwind の hex 値で取り込んだ理由
 
@@ -78,13 +76,12 @@ DESIGN.md と 1:1 で対応するようにしてある。
 `import 'pixi.js/graphics'` を side-effect import し、init() より先に
 pipe を登録させる。`src/main.test.ts` が回帰防止ガード。
 
-### canvas のアスペクト比
+### canvas の拡大方式
 
-`autoDensity: true` が canvas の **inline style** に
-`"<STAGE_WIDTH>px"` / `"<STAGE_HEIGHT>px"` を書き込むため、
-`max-width: 100vw / max-height: 100vh` だけだとスマホで縦伸びする。
+CSS の `width` / `height` / `max-width` / `max-height` / `aspect-ratio` で
+canvas を拡大すると、PixiJS の描画結果をブラウザが bitmap 拡大するため
+ぼける。
 
-対策: CSS で `width: auto !important; height: auto !important;` を当てた
-うえで `aspect-ratio: 800 / 600` を指定し、4:3 を保ったまま縮める。
-`src/index-html.test.ts` が回帰防止ガード（`STAGE_WIDTH` / `STAGE_HEIGHT`
-との同期も検証）。
+対策: `main.ts` で viewport から表示サイズを計算し、`renderer.resize()`
+で実 canvas サイズを変え、`stage.scale` で 800 × 600 の論理座標を拡大する。
+`src/index-html.test.ts` が CSS 拡大の再混入と renderer resize の欠落を検証する。

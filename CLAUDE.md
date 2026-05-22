@@ -131,12 +131,11 @@ Scene が dynamic import 越しに Text/Graphics を引っ張る構成だと、�
 ビルドでだけ「Cannot read properties of undefined (reading
 'updateRenderable')」が出る。dev では同期評価なので顕在化しない。
 
-### canvas のアスペクト比
+### canvas の拡大方式
 
-`autoDensity: true` が canvas の **inline style** に `"800px"`/`"600px"` を
-書き込むため、`index.html` の `max-width: 100vw / max-height: 100vh` だけ
-だとスマホで縦伸びする。`width: auto !important; height: auto !important;
-aspect-ratio: 800 / 600;` の 3 行セットで打ち消す。
+CSS で canvas を拡大するとブラウザの bitmap 拡大になり、表示がぼける。
+`index.html` の canvas CSS は `display: block` に留め、`src/main.ts` の
+`renderer.resize()` と `stage.scale` で viewport に合わせる。
 
 ### Co-Authored-By を付けない
 
@@ -186,8 +185,9 @@ npm run format
    （詳細は「PixiJS v8 の pipe 事前登録」セクション）
 3. `Application.init({ width: 800, height: 600, ... })` で renderer 構築
 4. `#game` に canvas を挿入
-5. `App` インスタンス生成 → `app.startTitle()` で TitleScene 起動
-6. `#loading` を除去
+5. `renderer.resize()` と `stage.scale` で viewport に合わせる
+6. `App` インスタンス生成 → `app.startTitle()` で TitleScene 起動
+7. `#loading` を除去
 
 シーン遷移は `Scene.exit({ next, rule?, result? })` でリクエストし、
 `App.handleExit()` が次のシーンを動的 import する。

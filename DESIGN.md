@@ -152,10 +152,8 @@ card.getState() // 現在状態の読み出し
 ## 5. レイアウト
 
 ステージは固定 `STAGE_WIDTH = 800 / STAGE_HEIGHT = 600` (4:3)。
-`index.html` の CSS で `aspect-ratio: 800 / 600` を維持しつつ
-`max-width: 100vw / max-height: 100vh` で縮小表示する
-（PixiJS の `autoDensity: true` が canvas の inline style を上書きする
-ため `width: auto !important; height: auto !important;` で打ち消している）。
+`src/main.ts` の `renderer.resize()` と `stage.scale` で viewport に合わせる。
+CSS は canvas のサイズを指定せず、ブラウザの bitmap 拡大によるぼけを避ける。
 
 ### グリッド
 
@@ -208,11 +206,12 @@ PixiJS は z-index ではなく `addChild` の順序で奥行きを表現する�
 
 ## 8. レスポンシブ挙動
 
-ステージは固定サイズで、CSS の `aspect-ratio` で縮小表示する方針。
+ステージの論理サイズは固定し、renderer resize で実 canvas サイズを viewport
+に合わせる方針。
 
 - スマホ縦持ち: 横幅にフィット、上下にレターボックス
 - スマホ横持ち: 縦にフィット、左右にレターボックス
-- デスクトップ: 等倍以下で表示（ステージより大きくはしない）
+- デスクトップ: viewport に収まる最大サイズで表示
 
 タッチターゲットは絵文字 + カード全面が反応するので、320 × 180px
 （拡大時）= スマホ実機でも 100 × 60px 以上は確保される。
@@ -226,7 +225,7 @@ PixiJS は z-index ではなく `addChild` の順序で奥行きを表現する�
 - 絵文字を大きく使う（fontSize 40+）
 - カードは hover/press でスケール変化
 - 勝敗カラーは緑/赤/黄の 3 色だけ
-- ステージ固定 + CSS aspect-ratio で縮小レスポンシブ
+- ステージ固定 + renderer resize でレスポンシブ
 
 ### やらない
 
