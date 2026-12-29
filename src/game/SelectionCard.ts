@@ -92,8 +92,21 @@ const QUESTION_STYLE = {
   fontWeight: 'bold' as const,
 } as const
 
-/** Sprite 表示時の最大辺 (px)。絵文字 fontSize 50 と同等の見た目サイズ。 */
+/** Sprite 表示時の最大辺 (px)。DESIGN.md の表示最大 56×56px。 */
 export const SELECTION_CARD_SPRITE_SIZE = 56
+
+/** Sprite 表示サイズ (px): idle。絵文字 Text の EMOJI_IDLE (fontSize 44) と揃える。 */
+export const SELECTION_CARD_SPRITE_SIZE_IDLE = 44
+
+/** Sprite 表示サイズ (px): selected / confirmed。絵文字 Text の fontSize 50 と揃える。 */
+export const SELECTION_CARD_SPRITE_SIZE_ACTIVE = 50
+
+/** 状態に応じた Sprite 表示サイズ (px)。絵文字 Text の状態別 fontSize と同じ値。 */
+export function spriteSizeForState(state: SelectionCardState): number {
+  return state === 'selected' || state === 'confirmed'
+    ? SELECTION_CARD_SPRITE_SIZE_ACTIVE
+    : SELECTION_CARD_SPRITE_SIZE_IDLE
+}
 
 export class SelectionCard extends Container {
   private readonly cardEmoji: string
@@ -119,8 +132,9 @@ export class SelectionCard extends Container {
     label: string
     keyHint: string
     /**
-     * 登録済みキー (src/game/assets.ts) なら PNG Sprite で表示し、
-     * 絵文字 Text は隠す。未指定・未登録なら従来の絵文字にフォールバック。
+     * 登録済みキー (src/game/assets.ts) で、かつ preloadHandAssets() で
+     * 読み込み済みなら PNG Sprite で表示し、絵文字 Text は隠す。
+     * 未指定・未登録・未読込なら従来の絵文字にフォールバック。
      */
     imageKey?: string
   }) {
@@ -186,8 +200,9 @@ export class SelectionCard extends Container {
     this.emojiText.position.set(SELECTION_CARD_W / 2, SELECTION_CARD_H / 2 - 6)
     this.addChild(this.emojiText)
 
-    // PNG Sprite（中央・絵文字と同位置）。登録済み imageKey のときだけ作り、
-    // 作れた場合は refresh() で絵文字の代わりに表示する。
+    // PNG Sprite（中央・絵文字と同位置）。登録済み imageKey で読み込み済みの
+    // Texture が得られたときだけ作り、作れた場合は refresh() で絵文字の
+    // 代わりに表示する。未読込なら Sprite を作らず絵文字にフォールバックする。
     const texture = getHandTexture(this.cardImageKey)
     if (texture !== undefined) {
       this.handSprite = new Sprite(texture)
@@ -196,8 +211,9 @@ export class SelectionCard extends Container {
         SELECTION_CARD_W / 2,
         SELECTION_CARD_H / 2 - 6
       )
-      this.handSprite.width = SELECTION_CARD_SPRITE_SIZE
-      this.handSprite.height = SELECTION_CARD_SPRITE_SIZE
+      const size = spriteSizeForState(this.cardState)
+      this.handSprite.width = size
+      this.handSprite.height = size
       this.handSprite.visible = false
       this.addChild(this.handSprite)
     }
@@ -278,6 +294,10 @@ export class SelectionCard extends Container {
     if (this.handSprite !== null) {
       const showSprite = this.cardState !== 'hidden'
       this.handSprite.visible = showSprite
+      // サイズは状態に応じて絵文字 Text の fontSize と揃える (idle=44 / selected・confirmed=50)
+      const size = spriteSizeForState(this.cardState)
+      this.handSprite.width = size
+      this.handSprite.height = size
       if (showSprite) this.emojiText.visible = false
     }
   }

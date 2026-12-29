@@ -6,11 +6,14 @@
 //   rock / scissors / paper は classic_rps・ido_janken・
 //   achi_muite_hoi (じゃんけん段階) で共用し、ルールごとの複製は置かない。
 //
-// Phase 2: SelectionCard は imageKey がここに登録済みのキーなら Sprite、
-//   未登録・未指定なら従来の絵文字 Text にフォールバックする。
+// Phase 2: SelectionCard は imageKey がここに登録済みのキーで、かつ
+//   preloadHandAssets() で読み込み済み (Assets キャッシュ済み) のときだけ
+//   Sprite を表示し、それ以外 (未登録・未指定・未読込) は従来の絵文字 Text に
+//   フォールバックする。実 PNG が未読込のまま Texture を作ると画像のない
+//   Sprite が絵文字を隠してしまうため、キャッシュに無い Texture は作らない。
 //   実 PNG の配置は本モジュールの責務外 (パス定義と読み込み経路まで)。
 
-import { Assets, Texture, TextureSource } from 'pixi.js'
+import { Assets, Texture } from 'pixi.js'
 
 /** PNG が用意される手・方向のキー一覧 (Issue #24 の対象絵文字と 1:1) */
 export const HAND_IMAGE_KEYS = [
@@ -58,26 +61,20 @@ export function getHandAssetPath(
 
 /**
  * imageKey に対応する Texture を返す。
- * 未指定・未登録なら undefined (= 絵文字フォールバック)。
+ * 未指定・未登録・未読込 (Assets キャッシュに無い) なら
+ * undefined (= 絵文字フォールバック)。
  *
- * 優先順位:
- * 1. preloadHandAssets() で読み込み済みの Assets キャッシュ
- * 2. Texture.from(path) (画像ソースが登録済みの環境)
- * 3. パスを読み込む Image を resource に持つ Texture
- *    (実表示前に preloadHandAssets() を呼ぶのが推奨 — DESIGN.md 参照)
+ * Texture は preloadHandAssets() で読み込まれてキャッシュされたものだけを
+ * 返す。ここで Texture.from(path) や Image から Texture を新規生成すると、
+ * 実 PNG が未配置・未読込でも「画像のない Sprite」が作られて絵文字を
+ * 隠してしまうため、生成はしない (S1)。
  */
 export function getHandTexture(
   imageKey: string | undefined
 ): Texture | undefined {
   const path = getHandAssetPath(imageKey)
   if (path === undefined) return undefined
-  const cached = Assets.get<Texture>(path)
-  if (cached !== undefined) return cached
-  const fromPath = Texture.from(path)
-  if (fromPath !== undefined) return fromPath
-  const image = new Image()
-  image.src = path
-  return new Texture({ source: new TextureSource({ resource: image }) })
+  return Assets.get<Texture>(path)
 }
 
 /**

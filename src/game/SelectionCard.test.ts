@@ -1,10 +1,20 @@
 // @vitest-environment jsdom
 // SelectionCard — imageKey による Sprite / 絵文字フォールバックのテスト
 // (Issue #24 Phase 2)。描画そのものではなく表示ノードの出し分けを固定する。
+//
+// S1 以降: Sprite が出るのは preloadHandAssets() で読み込み済み
+// (Assets キャッシュ済み) のときだけ。登録済みキーでも未読込なら
+// 絵文字にフォールバックする。
 
-import { Sprite, Text } from 'pixi.js'
-import { describe, expect, it } from 'vitest'
-import { SelectionCard } from './SelectionCard'
+import { Assets, Sprite, Text, Texture } from 'pixi.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { HAND_ASSETS } from './assets'
+import { preloadHandAssets } from './assets'
+import {
+  SELECTION_CARD_SPRITE_SIZE_ACTIVE,
+  SELECTION_CARD_SPRITE_SIZE_IDLE,
+  SelectionCard,
+} from './SelectionCard'
 
 function findSprite(card: SelectionCard): Sprite | undefined {
   return card.children.find((c): c is Sprite => c instanceof Sprite)
@@ -16,7 +26,35 @@ function findEmojiText(card: SelectionCard, emoji: string): Text | undefined {
   )
 }
 
+/**
+ * ネットワーク読み込みの代わりに、Assets.load がキャッシュへ
+ * Texture を入れる動きだけを再現して preloadHandAssets() を通す。
+ * これにより「preload 経由で読み込まれた」状態を本物の経路で作る。
+ */
+async function preloadFake(keys: readonly string[]): Promise<void> {
+  const loadSpy = vi.spyOn(Assets, 'load').mockImplementation((async (
+    paths: string[]
+  ) => {
+    for (const path of paths) {
+      Assets.cache.set(path, new Texture())
+    }
+    return {}
+  }) as typeof Assets.load)
+  try {
+    await preloadHandAssets(keys)
+  } finally {
+    loadSpy.mockRestore()
+  }
+}
+
 describe('SelectionCard imageKey (Issue #24)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    for (const path of Object.values(HAND_ASSETS)) {
+      if (Assets.cache.has(path)) Assets.cache.remove(path)
+    }
+  })
+
   it('imageKey 未指定なら Sprite を作らず絵文字 Text を表示する', () => {
     const card = new SelectionCard({
       emoji: '✊',
@@ -30,7 +68,22 @@ describe('SelectionCard imageKey (Issue #24)', () => {
     card.destroy()
   })
 
-  it('登録済み imageKey なら Sprite を表示し絵文字を隠す', () => {
+  it('登録済み imageKey でも未読込なら Sprite を作らず絵文字にフォールバックする (S1)', () => {
+    const card = new SelectionCard({
+      emoji: '✊',
+      label: 'グー',
+      keyHint: '[1]',
+      imageKey: 'rock',
+    })
+    expect(card.getImageKey()).toBe('rock')
+    expect(findSprite(card)).toBeUndefined()
+    expect(card.isSpriteShown()).toBe(false)
+    expect(findEmojiText(card, '✊')?.visible).toBe(true)
+    card.destroy()
+  })
+
+  it('preloadHandAssets() で読み込まれた登録済み imageKey なら Sprite を表示し絵文字を隠す (S1)', async () => {
+    await preloadFake(['rock'])
     const card = new SelectionCard({
       emoji: '✊',
       label: 'グー',
@@ -57,7 +110,8 @@ describe('SelectionCard imageKey (Issue #24)', () => {
     card.destroy()
   })
 
-  it('selected / confirmed でも Sprite 表示を維持する', () => {
+  it('selected / confirmed でも Sprite 表示を維持する', async () => {
+    await preloadFake(['paper'])
     const card = new SelectionCard({
       emoji: '✋',
       label: 'パー',
@@ -73,7 +127,36 @@ describe('SelectionCard imageKey (Issue #24)', () => {
     card.destroy()
   })
 
-  it('hidden では Sprite も絵文字も隠す (裏面表示)', () => {
+  it('Sprite サイズが状態に応じて絵文字と揃う: idle=44 / selected・confirmed=50 (N1)', async () => {
+    await preloadFake(['paper'])
+    const card = new SelectionCard({
+      emoji: '✋',
+      label: 'パー',
+      keyHint: '[3]',
+      imageKey: 'paper',
+    })
+    const sprite = findSprite(card)
+    expect(sprite?.width).toBe(SELECTION_CARD_SPRITE_SIZE_IDLE)
+    expect(sprite?.height).toBe(SELECTION_CARD_SPRITE_SIZE_IDLE)
+    expect(SELECTION_CARD_SPRITE_SIZE_IDLE).toBe(44)
+
+    card.setState('selected')
+    expect(sprite?.width).toBe(SELECTION_CARD_SPRITE_SIZE_ACTIVE)
+    expect(sprite?.height).toBe(SELECTION_CARD_SPRITE_SIZE_ACTIVE)
+
+    card.setState('confirmed')
+    expect(sprite?.width).toBe(SELECTION_CARD_SPRITE_SIZE_ACTIVE)
+    expect(sprite?.height).toBe(SELECTION_CARD_SPRITE_SIZE_ACTIVE)
+    expect(SELECTION_CARD_SPRITE_SIZE_ACTIVE).toBe(50)
+
+    card.setState('idle')
+    expect(sprite?.width).toBe(SELECTION_CARD_SPRITE_SIZE_IDLE)
+    expect(sprite?.height).toBe(SELECTION_CARD_SPRITE_SIZE_IDLE)
+    card.destroy()
+  })
+
+  it('hidden では Sprite も絵文字も隠す (裏面表示)', async () => {
+    await preloadFake(['paper'])
     const card = new SelectionCard({
       emoji: '✋',
       label: 'パー',

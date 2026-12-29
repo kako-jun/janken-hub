@@ -386,15 +386,15 @@ type AllStats = Partial<Record<GameRuleType, RoundStats>>
   | `right`    | 👉 右              | achi_muite_hoi（方向段階）                                    |
 
 - `rock` / `scissors` / `paper` はルール間で **共用** する（ルールごとの複製ファイルは置かない）
-- 画像仕様: 透過 PNG、正方形、推奨 112×112px 以上（表示は最大 56×56px、`SELECTION_CARD_SPRITE_SIZE`。2 倍解像度で用意する）
+- 画像仕様: 透過 PNG、正方形、推奨 112×112px 以上（表示は最大 56×56px、`SELECTION_CARD_SPRITE_SIZE`。実際の表示サイズは状態連動で idle=44px / selected・confirmed=50px（`SELECTION_CARD_SPRITE_SIZE_IDLE` / `SELECTION_CARD_SPRITE_SIZE_ACTIVE`）、絵文字 Text の fontSize と同一。2 倍解像度で用意する）
 - 実 PNG が未配置の間は `public/assets/hands/.gitkeep` でディレクトリだけを保持する
 
 #### Phase 2: 表示経路
 
 - `SelectionCard` に `imageKey?: string` prop を追加済み。`emoji` prop はフォールバック用に維持する
-- `imageKey` が `src/game/assets.ts` に登録済みのキーなら Sprite で表示し、絵文字 Text は隠す
-- `imageKey` 未指定・未登録なら従来の絵文字 Text にフォールバックする
-- 状態との関係: `hidden` では Sprite・絵文字とも隠し裏面を見せる。それ以外の状態では Sprite 表示を維持する
+- `imageKey` が `src/game/assets.ts` に登録済みのキーで、かつ `preloadHandAssets()` で読み込み済み（Assets キャッシュ済み）なら Sprite で表示し、絵文字 Text は隠す
+- `imageKey` 未指定・未登録・未読込なら従来の絵文字 Text にフォールバックする（未読込のまま Texture を生成すると画像のない Sprite が絵文字を隠すため、`getHandTexture()` はキャッシュ済み Texture だけを返す）
+- 状態との関係: `hidden` では Sprite・絵文字とも隠し裏面を見せる。それ以外の状態では Sprite 表示を維持する。Sprite サイズも絵文字と同様に状態で変わる（idle=44px / selected・confirmed=50px）
 - 事前読み込み: シーン側が `imageKey` を使い始める前に `preloadHandAssets()`（PixiJS Assets API）を呼ぶ想定
 
 - 青→紫: エネルギー、遊び、競技性
