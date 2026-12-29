@@ -20,8 +20,9 @@
 // じゃんけんの手にも方向にも使える汎用設計。
 // emoji と label と keyHint を渡すだけで任意の選択肢に対応する。
 
-import { Container, Graphics, Text } from 'pixi.js'
+import { Container, Graphics, Sprite, Text } from 'pixi.js'
 import type { DestroyOptions } from 'pixi.js'
+import { getHandTexture } from './assets'
 
 export type SelectionCardState = 'idle' | 'selected' | 'confirmed' | 'hidden'
 
@@ -91,10 +92,27 @@ const QUESTION_STYLE = {
   fontWeight: 'bold' as const,
 } as const
 
+/** Sprite 表示時の最大辺 (px)。DESIGN.md の表示最大 56×56px。 */
+export const SELECTION_CARD_SPRITE_SIZE = 56
+
+/** Sprite 表示サイズ (px): idle。絵文字 Text の EMOJI_IDLE (fontSize 44) と揃える。 */
+export const SELECTION_CARD_SPRITE_SIZE_IDLE = 44
+
+/** Sprite 表示サイズ (px): selected / confirmed。絵文字 Text の fontSize 50 と揃える。 */
+export const SELECTION_CARD_SPRITE_SIZE_ACTIVE = 50
+
+/** 状態に応じた Sprite 表示サイズ (px)。絵文字 Text の状態別 fontSize と同じ値。 */
+export function spriteSizeForState(state: SelectionCardState): number {
+  return state === 'selected' || state === 'confirmed'
+    ? SELECTION_CARD_SPRITE_SIZE_ACTIVE
+    : SELECTION_CARD_SPRITE_SIZE_IDLE
+}
+
 export class SelectionCard extends Container {
   private readonly cardEmoji: string
   private readonly cardLabel: string
   private readonly cardKeyHint: string
+  private readonly cardImageKey: string | undefined
 
   private cardState: SelectionCardState = 'idle'
   private pulseMs = 0
@@ -105,16 +123,38 @@ export class SelectionCard extends Container {
   private scanlines!: Graphics
   private backPattern!: Container
   private emojiText!: Text
+  private handSprite: Sprite | null = null
   private labelText!: Text
   private keyHintText!: Text
 
-  constructor(opts: { emoji: string; label: string; keyHint: string }) {
+  constructor(opts: {
+    emoji: string
+    label: string
+    keyHint: string
+    /**
+     * 登録済みキー (src/game/assets.ts) で、かつ preloadHandAssets() で
+     * 読み込み済みなら PNG Sprite で表示し、絵文字 Text は隠す。
+     * 未指定・未登録・未読込なら従来の絵文字にフォールバック。
+     */
+    imageKey?: string
+  }) {
     super()
     this.cardEmoji = opts.emoji
     this.cardLabel = opts.label
     this.cardKeyHint = opts.keyHint
+    this.cardImageKey = opts.imageKey
     this.build()
     this.refresh()
+  }
+
+  /** 渡された imageKey (未指定なら undefined) */
+  getImageKey(): string | undefined {
+    return this.cardImageKey
+  }
+
+  /** Sprite 表示中かどうか (フォールバック中は false) */
+  isSpriteShown(): boolean {
+    return this.handSprite !== null && this.handSprite.visible
   }
 
   private build(): void {
@@ -159,6 +199,24 @@ export class SelectionCard extends Container {
     this.emojiText.anchor.set(0.5)
     this.emojiText.position.set(SELECTION_CARD_W / 2, SELECTION_CARD_H / 2 - 6)
     this.addChild(this.emojiText)
+
+    // PNG Sprite（中央・絵文字と同位置）。登録済み imageKey で読み込み済みの
+    // Texture が得られたときだけ作り、作れた場合は refresh() で絵文字の
+    // 代わりに表示する。未読込なら Sprite を作らず絵文字にフォールバックする。
+    const texture = getHandTexture(this.cardImageKey)
+    if (texture !== undefined) {
+      this.handSprite = new Sprite(texture)
+      this.handSprite.anchor.set(0.5)
+      this.handSprite.position.set(
+        SELECTION_CARD_W / 2,
+        SELECTION_CARD_H / 2 - 6
+      )
+      const size = spriteSizeForState(this.cardState)
+      this.handSprite.width = size
+      this.handSprite.height = size
+      this.handSprite.visible = false
+      this.addChild(this.handSprite)
+    }
 
     // ラベル（下端）
     this.labelText = new Text({ text: this.cardLabel, style: LABEL_IDLE })
@@ -229,6 +287,19 @@ export class SelectionCard extends Container {
         : this.cardState === 'hidden'
           ? 0.0
           : 1.0
+
+    // Sprite / 絵文字の出し分け: hidden ではどちらも隠す (裏面を見せる)。
+    // それ以外で Sprite がある場合は Sprite を出し、絵文字は隠す。
+    // Sprite が無い (未指定・未登録キー) 場合は従来の絵文字フォールバック。
+    if (this.handSprite !== null) {
+      const showSprite = this.cardState !== 'hidden'
+      this.handSprite.visible = showSprite
+      // サイズは状態に応じて絵文字 Text の fontSize と揃える (idle=44 / selected・confirmed=50)
+      const size = spriteSizeForState(this.cardState)
+      this.handSprite.width = size
+      this.handSprite.height = size
+      if (showSprite) this.emojiText.visible = false
+    }
   }
 
   private drawIdle(): void {

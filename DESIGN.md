@@ -127,9 +127,18 @@ Graphics
 
 ```ts
 const card = new SelectionCard({ emoji: '✊', label: 'グー', keyHint: '[1]' })
+// PNG が用意された手は imageKey を渡すと Sprite 表示になる (Issue #24)
+const spriteCard = new SelectionCard({
+  emoji: '✊',
+  label: 'グー',
+  keyHint: '[1]',
+  imageKey: 'rock',
+})
 card.setState('idle' | 'selected' | 'confirmed' | 'hidden')
 card.tick(deltaMs) // selected アニメのため毎フレーム呼ぶ
 card.getState() // 現在状態の読み出し
+card.getImageKey() // 渡された imageKey (未指定なら undefined)
+card.isSpriteShown() // Sprite 表示中かどうか (フォールバック中は false)
 ```
 
 #### RuleSelectScene のルールカード
@@ -355,9 +364,38 @@ type AllStats = Partial<Record<GameRuleType, RoundStats>>
 - suspended 状態は `resume().then(play)` でチェーン発音（`void resume()` の競合を防止）
 - `OscillatorNode.onended` で `gain.disconnect()` を呼び GC を促進
 
-### アセット戦略（将来）
+### アセット戦略
 
-現状は絵文字（Text）で代替。将来的に `public/assets/hands/` に PNG を配置し Sprite に差し替える。`SelectionCard` の `emoji` prop を `imageKey` prop に移行する予定（Issue #24）。
+絵文字（Text）から PNG Sprite へ段階的に差し替える（Issue #24）。
+
+#### Phase 1: PNG 配置構成・ファイル名規則
+
+- 配置先: `public/assets/hands/`（Vite の `public/` はルート配信のため、公開パスは `/assets/hands/<key>.png`）
+- ファイル名規則: **`<key>.png`**（小文字英字のみ、1 手 = 1 ファイル）
+- キー一覧（`src/game/assets.ts` の `HAND_IMAGE_KEYS` / `HAND_ASSETS` が正本）:
+
+  | key        | 対応する絵文字・手 | 使うルール                                                    |
+  | ---------- | ------------------ | ------------------------------------------------------------- |
+  | `rock`     | ✊ グー            | classic_rps / ido_janken / あっちむいてホイ（じゃんけん段階） |
+  | `scissors` | ✌️ チョキ          | 同上                                                          |
+  | `paper`    | ✋ パー            | 同上                                                          |
+  | `well`     | 🕳️ 井戸            | ido_janken                                                    |
+  | `up`       | 👆 上              | achi_muite_hoi（方向段階）                                    |
+  | `down`     | 👇 下              | achi_muite_hoi（方向段階）                                    |
+  | `left`     | 👈 左              | achi_muite_hoi（方向段階）                                    |
+  | `right`    | 👉 右              | achi_muite_hoi（方向段階）                                    |
+
+- `rock` / `scissors` / `paper` はルール間で **共用** する（ルールごとの複製ファイルは置かない）
+- 画像仕様: 透過 PNG、正方形、推奨 112×112px 以上（表示は最大 56×56px、`SELECTION_CARD_SPRITE_SIZE`。実際の表示サイズは状態連動で idle=44px / selected・confirmed=50px（`SELECTION_CARD_SPRITE_SIZE_IDLE` / `SELECTION_CARD_SPRITE_SIZE_ACTIVE`）、絵文字 Text の fontSize と同一。2 倍解像度で用意する）
+- 実 PNG が未配置の間は `public/assets/hands/.gitkeep` でディレクトリだけを保持する
+
+#### Phase 2: 表示経路
+
+- `SelectionCard` に `imageKey?: string` prop を追加済み。`emoji` prop はフォールバック用に維持する
+- `imageKey` が `src/game/assets.ts` に登録済みのキーで、かつ `preloadHandAssets()` で読み込み済み（Assets キャッシュ済み）なら Sprite で表示し、絵文字 Text は隠す
+- `imageKey` 未指定・未登録・未読込なら従来の絵文字 Text にフォールバックする（未読込のまま Texture を生成すると画像のない Sprite が絵文字を隠すため、`getHandTexture()` はキャッシュ済み Texture だけを返す）
+- 状態との関係: `hidden` では Sprite・絵文字とも隠し裏面を見せる。それ以外の状態では Sprite 表示を維持する。Sprite サイズも絵文字と同様に状態で変わる（idle=44px / selected・confirmed=50px）
+- 事前読み込み: シーン側が `imageKey` を使い始める前に `preloadHandAssets()`（PixiJS Assets API）を呼ぶ想定
 
 - 青→紫: エネルギー、遊び、競技性
 - 白カード: 明瞭さ、フォーカス、清潔なゲーム盤

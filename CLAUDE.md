@@ -29,6 +29,8 @@ janken-hub/
 │   ├── main.ts             # Application 初期化、pipe 事前登録、App へ委譲
 │   └── game/
 │       ├── App.ts          # シーン切替コントローラ
+│       ├── assets.ts       # 手・方向 PNG のアセット定義 (Issue #24)
+│       ├── SelectionCard.ts # 手・方向カード (imageKey で Sprite 表示)
 │       ├── Scene.ts        # 基底クラス
 │       ├── constants.ts    # ステージ寸法 + カラー定数
 │       ├── state.ts        # GameState ファクトリ initWithState
