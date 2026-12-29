@@ -1,0 +1,3 @@
+# Issue #24 Phase 1: 手・方向の PNG はここに <key>.png で配置する。
+# ファイル名規則は DESIGN.md「アセット戦略」と src/game/assets.ts が正本。
+# 実 PNG が揃ったらこのファイルは削除してよい。
