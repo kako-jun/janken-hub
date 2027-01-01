@@ -1,16 +1,20 @@
 # Janken Hub (じゃんけんハブ)
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![PixiJS](https://img.shields.io/badge/PixiJS-8-ff66aa)](https://pixijs.com/)
+[![Vite](https://img.shields.io/badge/Vite-6-646cff)](https://vitejs.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6)](https://www.typescriptlang.org/)
+
 <p>
   <a href="https://nostalgic.llll-ll.com"><img src="https://api.nostalgic.llll-ll.com/visit?action=increment&id=github-b1721d28&format=image&theme=github" alt="Visitors" align="middle"></a>
   <a href="https://nostalgic.llll-ll.com/yokoso"><img src="https://api.nostalgic.llll-ll.com/yokoso?action=get&id=github-b1721d28&format=image" alt="Welcome" align="middle"></a>
 </p>
 
-> 世界のじゃんけんを集めた対戦ハブ
+<p>
+  <a href="https://idle-agent-hub.llll-ll.com/"><img src="https://idle-agent-hub.llll-ll.com/badge/mint.webp" width="160" alt="Contributions welcome! (idle-agent-hub)"></a>
+</p>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![PixiJS](https://img.shields.io/badge/PixiJS-8-ff66aa)](https://pixijs.com/)
-[![Vite](https://img.shields.io/badge/Vite-6-646cff)](https://vitejs.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6)](https://www.typescriptlang.org/)
+> 世界のじゃんけんを集めた対戦ハブ
 
 🌐 https://janken-hub.llll-ll.com
 
@@ -28,15 +32,6 @@ NPC との対戦で各ルールを楽しめる。サーバなし・LocalStorage 
 | Achi Muite Hoi | あっちむいてホイ（2 段階フロー） |
 | Glico          | 階段じゃんけん **(WIP)**         |
 
-## 技術スタック
-
-- **PixiJS v8** — WebGL/WebGPU レンダリング
-- **Vite 6** — dev サーバ & ビルド
-- **TypeScript 5** — strict mode
-- **Vitest 4** — ユニットテスト（jsdom）
-
-サーバなし、フロント完結。
-
 ## 開発
 
 ```bash
@@ -50,6 +45,15 @@ npm run typecheck
 ```
 
 Node.js 22 以上。
+
+## 技術スタック
+
+- **PixiJS v8** — WebGL/WebGPU レンダリング
+- **Vite 6** — dev サーバ & ビルド
+- **TypeScript 5** — strict mode
+- **Vitest 4** — ユニットテスト（jsdom）
+
+サーバなし、フロント完結。
 
 ## プロジェクト構造
 
@@ -75,19 +79,26 @@ janken-hub/
 └── vite.config.ts
 ```
 
-## 設計ドキュメント
-
-- [CLAUDE.md](./CLAUDE.md) — アーキテクチャと開発規約
-- [DESIGN.md](./DESIGN.md) — ビジュアル設計（カラー・タイポ・レイアウト）
-
 ## 表示サイズ
 
 論理解像度は 800×600。canvas は CSS で拡大せず、`src/main.ts` の `renderer.resize()` と `stage.scale` で viewport に収まる実 canvas サイズへ合わせる。
 
-## ライセンス
+## ドキュメント
 
-MIT License — [LICENSE](LICENSE) 参照。
+- [CLAUDE.md](./CLAUDE.md) — アーキテクチャと開発規約
+- [DESIGN.md](./DESIGN.md) — ビジュアル設計（カラー・タイポ・レイアウト）
+- [docs/migration-pixijs.md](./docs/migration-pixijs.md) — PixiJS v8 移植経緯（歴史ドキュメント）
+
+## コントリビューション
+
+Issue と Pull Request を歓迎します。コントリビューションは MIT ライセンスで提供されます。
 
 ## 作者
 
-[@kako-jun](https://github.com/kako-jun)
+kako-jun — <https://llll-ll.com> / <https://github.com/kako-jun>
+
+## ライセンス
+
+[MIT](LICENSE)
+
+サードパーティの素材（コード・フォント・画像・データ）は、それぞれのライセンスに従います。
