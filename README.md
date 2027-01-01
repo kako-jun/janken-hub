@@ -1,5 +1,10 @@
 # Janken Hub (じゃんけんハブ)
 
+<p>
+  <a href="https://nostalgic.llll-ll.com"><img src="https://api.nostalgic.llll-ll.com/visit?action=increment&id=github-b1721d28&format=image&theme=github" alt="Visitors" align="middle"></a>
+  <a href="https://nostalgic.llll-ll.com/yokoso"><img src="https://api.nostalgic.llll-ll.com/yokoso?action=get&id=github-b1721d28&format=image" alt="Welcome" align="middle"></a>
+</p>
+
 > 世界のじゃんけんを集めた対戦ハブ
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
